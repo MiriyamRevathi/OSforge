@@ -264,3 +264,270 @@ export const SchedulerWorkspace: React.FC = () => {
                             fill="#856B5E"
                             fontFamily="JetBrains Mono, monospace"
                           >
+                            {seg.start}
+                          </text>
+                        </g>
+                      );
+                    })}
+                    {/* End tick label */}
+                    <text
+                      x={total * scale}
+                      y={68}
+                      textAnchor="end"
+                      fontSize="10"
+                      fill="#856B5E"
+                      fontFamily="JetBrains Mono, monospace"
+                    >
+                      {total}
+                    </text>
+                    {/* Playhead indicator */}
+                    <line
+                      x1={(selectedTick + 0.5) * scale}
+                      y1={2}
+                      x2={(selectedTick + 0.5) * scale}
+                      y2={56}
+                      stroke="#1F1612"
+                      strokeWidth="1.5"
+                      strokeDasharray="3 2"
+                    />
+                  </g>
+                );
+              })()}
+            </svg>
+          </div>
+
+          {/* Ready / Running / Completed Queue State at Selected Tick */}
+          {activeSnapshot && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-[#FFEDD5] dark:border-[#3D302A] text-xs">
+              <div className="p-3 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F]">
+                <div className="text-[#856B5E] mb-1">Running at Tick {activeSnapshot.tick}</div>
+                <div className="font-mono font-semibold text-orange-700 dark:text-orange-300">
+                  {activeSnapshot.runningPid !== null ? `PID ${activeSnapshot.runningPid}` : 'CPU Idle'}
+                </div>
+              </div>
+              <div className="p-3 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F]">
+                <div className="text-[#856B5E] mb-1">Ready Queue</div>
+                <div className="font-mono text-[#1F1612] dark:text-[#FFF7ED]">
+                  {activeSnapshot.readyQueue.length > 0
+                    ? activeSnapshot.readyQueue.map((id) => `P${id}`).join(' -> ')
+                    : 'Empty'}
+                </div>
+              </div>
+              <div className="p-3 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F]">
+                <div className="text-[#856B5E] mb-1">Completed Processes</div>
+                <div className="font-mono text-emerald-700 dark:text-emerald-400">
+                  {activeSnapshot.completedPids.length > 0
+                    ? activeSnapshot.completedPids.map((id) => `P${id}`).join(', ')
+                    : 'None yet'}
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Workload Editor + Per-Process Completion Stats */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+        <section className="xl:col-span-6 bg-white dark:bg-[#221B18] border border-[#F2DFCE] dark:border-[#3D302A] rounded-xl overflow-hidden">
+          <div className="px-4 py-3 border-b border-[#F2DFCE] dark:border-[#3D302A] flex items-center justify-between">
+            <h2 className="text-sm font-display font-semibold text-[#1F1612] dark:text-[#FFF7ED]">
+              Workload Configuration
+            </h2>
+            <button
+              type="button"
+              onClick={addRow}
+              className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-orange-700 bg-[#FFEDD5] hover:bg-[#F2DFCE] rounded-md"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add Process
+            </button>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#FFF8F0] dark:bg-[#2E241F] text-[#5C473C] dark:text-[#E7D2C3] border-b border-[#F2DFCE] dark:border-[#3D302A]">
+                <tr>
+                  <th className="py-2 px-3">PID</th>
+                  <th className="py-2 px-3">Name</th>
+                  <th className="py-2 px-3">Arrival</th>
+                  <th className="py-2 px-3">Burst</th>
+                  <th className="py-2 px-3">Priority</th>
+                  <th className="py-2 px-3">Class</th>
+                  <th className="py-2 px-3" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#FFEDD5] dark:divide-[#3D302A]">
+                {workload.map((row, idx) => (
+                  <tr key={row.pid}>
+                    <td className="py-2 px-3 font-mono font-semibold">P{row.pid}</td>
+                    <td className="py-2 px-3">
+                      <input
+                        type="text"
+                        value={row.name}
+                        onChange={(e) => updateRow(idx, { name: e.target.value })}
+                        className="w-28 px-2 py-1 rounded bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F2DFCE] dark:border-[#57453C] text-xs"
+                      />
+                    </td>
+                    <td className="py-2 px-3">
+                      <input
+                        type="number"
+                        min={0}
+                        max={50}
+                        value={row.arrivalTime}
+                        onChange={(e) => updateRow(idx, { arrivalTime: Number(e.target.value) })}
+                        className="w-14 px-2 py-1 rounded bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F2DFCE] dark:border-[#57453C] font-mono tabular-nums"
+                      />
+                    </td>
+                    <td className="py-2 px-3">
+                      <input
+                        type="number"
+                        min={1}
+                        max={40}
+                        value={row.burstTime}
+                        onChange={(e) => updateRow(idx, { burstTime: Number(e.target.value) })}
+                        className="w-14 px-2 py-1 rounded bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F2DFCE] dark:border-[#57453C] font-mono tabular-nums"
+                      />
+                    </td>
+                    <td className="py-2 px-3">
+                      <input
+                        type="number"
+                        min={1}
+                        max={10}
+                        value={row.priority}
+                        onChange={(e) => updateRow(idx, { priority: Number(e.target.value) })}
+                        className="w-14 px-2 py-1 rounded bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F2DFCE] dark:border-[#57453C] font-mono tabular-nums"
+                      />
+                    </td>
+                    <td className="py-2 px-3">
+                      <select
+                        value={row.queueClass ?? 'interactive'}
+                        onChange={(e) =>
+                          updateRow(idx, { queueClass: e.target.value as SchedulerProcessInput['queueClass'] })
+                        }
+                        className="px-1.5 py-1 rounded bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F2DFCE] dark:border-[#57453C] text-xs"
+                      >
+                        <option value="system">System</option>
+                        <option value="interactive">Interactive</option>
+                        <option value="batch">Batch</option>
+                      </select>
+                    </td>
+                    <td className="py-2 px-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => removeRow(row.pid)}
+                        disabled={workload.length <= 1}
+                        aria-label={`Remove P${row.pid}`}
+                        className="p-1 text-[#856B5E] hover:text-red-600 disabled:opacity-30"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {/* Per-Process Schedule Metrics */}
+        {result && (
+          <section className="xl:col-span-6 bg-white dark:bg-[#221B18] border border-[#F2DFCE] dark:border-[#3D302A] rounded-xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-[#F2DFCE] dark:border-[#3D302A]">
+              <h2 className="text-sm font-display font-semibold text-[#1F1612] dark:text-[#FFF7ED]">
+                Per-Process Completion Timeline
+              </h2>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#FFF8F0] dark:bg-[#2E241F] text-[#5C473C] dark:text-[#E7D2C3] border-b border-[#F2DFCE] dark:border-[#3D302A]">
+                  <tr>
+                    <th className="py-2 px-3">Process</th>
+                    <th className="py-2 px-3 text-right">Start</th>
+                    <th className="py-2 px-3 text-right">Finish</th>
+                    <th className="py-2 px-3 text-right">Wait</th>
+                    <th className="py-2 px-3 text-right">Turnaround</th>
+                    <th className="py-2 px-3 text-right">Response</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#FFEDD5] dark:divide-[#3D302A] font-mono tabular-nums">
+                  {result.processStats.map((st) => (
+                    <tr key={st.pid}>
+                      <td className="py-2.5 px-3 font-sans font-medium text-[#1F1612] dark:text-[#FFF7ED]">
+                        P{st.pid} · {st.name}
+                      </td>
+                      <td className="py-2.5 px-3 text-right">{st.startTime}</td>
+                      <td className="py-2.5 px-3 text-right">{st.completionTime}</td>
+                      <td className="py-2.5 px-3 text-right text-orange-600 dark:text-orange-300 font-semibold">
+                        {st.waitingTime}
+                      </td>
+                      <td className="py-2.5 px-3 text-right">{st.turnaroundTime}</td>
+                      <td className="py-2.5 px-3 text-right">{st.responseTime}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+      </div>
+
+      {/* Multi-Algorithm Comparison Table */}
+      {comparison && (
+        <section className="bg-white dark:bg-[#221B18] border border-[#F2DFCE] dark:border-[#3D302A] rounded-xl overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-[#F2DFCE] dark:border-[#3D302A] flex items-center justify-between">
+            <h2 className="text-sm font-display font-semibold text-[#1F1612] dark:text-[#FFF7ED]">
+              Identical Workload Algorithm Comparison (Quantum = {quantum})
+            </h2>
+            <span className="text-xs text-[#856B5E]">Computed deterministically via Web Worker</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#FFF8F0] dark:bg-[#2E241F] text-[#5C473C] dark:text-[#E7D2C3] border-b border-[#F2DFCE] dark:border-[#3D302A]">
+                <tr>
+                  <th className="py-2.5 px-4">Algorithm</th>
+                  <th className="py-2.5 px-4 text-right">Avg Wait</th>
+                  <th className="py-2.5 px-4 text-right">Avg Turnaround</th>
+                  <th className="py-2.5 px-4 text-right">Avg Response</th>
+                  <th className="py-2.5 px-4 text-right">CPU Util.</th>
+                  <th className="py-2.5 px-4 text-right">Context Switches</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#FFEDD5] dark:divide-[#3D302A] font-mono tabular-nums">
+                {(() => {
+                  const bestWait = Math.min(...comparison.map((c) => c.metrics.avgWaitingTime));
+                  return comparison.map((row) => (
+                    <tr
+                      key={row.algorithm}
+                      onClick={() => setAlgorithm(row.algorithm)}
+                      className={`cursor-pointer ${
+                        row.algorithm === algorithm
+                          ? 'bg-[#FFF2E2] dark:bg-rose-950/40'
+                          : 'hover:bg-[#FFF8F0] dark:hover:bg-[#2A211D]'
+                      }`}
+                    >
+                      <td className="py-2.5 px-4 font-sans font-medium text-[#1F1612] dark:text-[#FFF7ED]">
+                        {SCHEDULER_LABELS[row.algorithm]}
+                      </td>
+                      <td
+                        className={`py-2.5 px-4 text-right ${
+                          row.metrics.avgWaitingTime === bestWait
+                            ? 'text-emerald-700 dark:text-emerald-400 font-bold'
+                            : ''
+                        }`}
+                      >
+                        {row.metrics.avgWaitingTime}
+                      </td>
+                      <td className="py-2.5 px-4 text-right">{row.metrics.avgTurnaroundTime}</td>
+                      <td className="py-2.5 px-4 text-right">{row.metrics.avgResponseTime}</td>
+                      <td className="py-2.5 px-4 text-right">{row.metrics.cpuUtilization}%</td>
+                      <td className="py-2.5 px-4 text-right">{row.metrics.contextSwitches}</td>
+                    </tr>
+                  ));
+                })()}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+};
