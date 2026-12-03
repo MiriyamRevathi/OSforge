@@ -213,3 +213,219 @@ export function executeSyscall(
       newPid,
       null,
       `Forked PID ${parentPid} into child PID ${newPid} (${cloned.process.name}).`,
+      `Allocated PCB #${newPid} and mapped ${alloc.allocatedFrames.length} physical RAM frame(s).`
+    );
+    return { state: { ...next, syscalls: [rec, ...next.syscalls].slice(0, 60) }, record: rec };
+  }
+
+  if (name === 'kill') {
+    const targetPid = Number(args.pid);
+    const target = sim.processes.find((p) => p.pid === targetPid);
+    if (!target) {
+      const rec = makeRecord('process', -1, 'ESRCH', `Target PID ${targetPid} does not exist.`, 'PID lookup returned null.');
+      return { state: { ...next, syscalls: [rec, ...sim.syscalls].slice(0, 60) }, record: rec };
+    }
+    if (target.owner !== user && user !== 'root' && !disabledSet.has('security_subsystem')) {
+      next.security = appendSecurityAudit(
+        sim.security,
+        tick,
+        'SYSCALL_KILL',
+        `PID ${targetPid}`,
+        false,
+        `User "${user}" cannot signal process owned by "${target.owner}".`
+      );
+      const rec = makeRecord('process', -1, 'EPERM', `Permission denied: PID ${targetPid} is owned by ${target.owner}.`, 'Security subsystem rejected signal.');
+      return { state: { ...next, syscalls: [rec, ...sim.syscalls].slice(0, 60) }, record: rec };
+    }
+    const trans = transitionProcessState(target, 'Terminated', tick, `Terminated via kill(${targetPid})`);
+    next = {
+      ...next,
+      processes: sim.processes.map((p) => (p.pid === targetPid ? trans.process : p)),
+      processHistory: trans.event ? [trans.event, ...sim.processHistory].slice(0, 100) : sim.processHistory,
+      memory: deallocateProcessMemory(sim.memory, targetPid),
+    };
+    const rec = makeRecord('process', 0, null, `Terminated PID ${targetPid} and freed its memory frames.`, 'PCB transitioned to Terminated and frames reclaimed.');
+    return { state: { ...next, syscalls: [rec, ...next.syscalls].slice(0, 60) }, record: rec };
+  }
+
+  if (name === 'open') {
+    if (disabledSet.has('vfs')) {
+      const rec = makeRecord('file', -1, 'ENOSYS', 'VFS subsystem is disabled.', 'VFS call rejected.');
+      return { state: { ...next, syscalls: [rec, ...sim.syscalls].slice(0, 60) }, record: rec };
+    }
+    const path = normalizePath(sim.currentWorkingDir, String(args.path ?? ''));
+    const mode = (String(args.mode ?? 'r') as 'r' | 'w' | 'rw') || 'r';
+    const node = resolvePath(sim.vfs, path);
+    if (!node) {
+      const rec = makeRecord('file', -1, 'ENOENT', `File "${path}" does not exist.`, 'Path walk returned ENOENT.');
+      return { state: { ...next, syscalls: [rec, ...sim.syscalls].slice(0, 60) }, record: rec };
+    }
+    const op = mode === 'r' ? 'read' : 'write';
+    const perm = disabledSet.has('security_subsystem')
+      ? { allowed: true, reason: 'Security bypassed' }
+      : checkVfsPermission(sim.security, node, op);
+    if (!perm.allowed) {
+      next.security = appendSecurityAudit(sim.security, tick, 'SYSCALL_OPEN', path, false, perm.reason);
+      const rec = makeRecord('file', -1, 'EACCES', perm.reason, 'Permission check failed on inode.');
+      return { state: { ...next, syscalls: [rec, ...sim.syscalls].slice(0, 60) }, record: rec };
+    }
+    const opened = vfsOpenFile(sim.vfs, path, callerPid, mode);
+    if (opened.error || !opened.fd) {
+      const rec = makeRecord('file', -1, 'EISDIR', opened.error ?? 'Unable to open.', 'VFS open failed.');
+      return { state: { ...next, syscalls: [rec, ...sim.syscalls].slice(0, 60) }, record: rec };
+    }
+    next = { ...next, vfs: opened.state, totalIoOperations: sim.totalIoOperations + 1 };
+    const rec = makeRecord('file', opened.fd.fd, null, `Opened "${path}" as FD ${opened.fd.fd} (mode ${mode}).`, `Allocated FD ${opened.fd.fd} pointing to inode #${node.inode}.`);
+    return { state: { ...next, syscalls: [rec, ...next.syscalls].slice(0, 60) }, record: rec };
+  }
+
+  if (name === 'write') {
+    if (disabledSet.has('vfs')) {
+      const rec = makeRecord('file', -1, 'ENOSYS', 'VFS subsystem is disabled.', 'VFS call rejected.');
+      return { state: { ...next, syscalls: [rec, ...sim.syscalls].slice(0, 60) }, record: rec };
+    }
+    const path = normalizePath(sim.currentWorkingDir, String(args.path ?? ''));
+    const data = String(args.data ?? '');
+    const existing = resolvePath(sim.vfs, path);
+    if (existing && !disabledSet.has('security_subsystem')) {
+      const perm = checkVfsPermission(sim.security, existing, 'write');
+      if (!perm.allowed) {
+        next.security = appendSecurityAudit(sim.security, tick, 'SYSCALL_WRITE', path, false, perm.reason);
+        const rec = makeRecord('file', -1, 'EACCES', perm.reason, 'Inode write permission denied.');
+        return { state: { ...next, syscalls: [rec, ...sim.syscalls].slice(0, 60) }, record: rec };
+      }
+    }
+    const res = existing
+      ? vfsWriteFile(sim.vfs, path, data, false)
+      : vfsCreateNode(sim.vfs, path, 'file', user, data);
+    if (res.error) {
+      const rec = makeRecord('file', -1, 'ENOSPC', res.error, 'Block allocation or parent lookup failed.');
+      return { state: { ...next, syscalls: [rec, ...sim.syscalls].slice(0, 60) }, record: rec };
+    }
+    next = { ...next, vfs: res.state, totalIoOperations: sim.totalIoOperations + 1 };
+    const rec = makeRecord('file', data.length, null, `Wrote ${data.length} bytes to "${path}".`, `Updated inode #${res.node?.inode} and disk block map.`);
+    return { state: { ...next, syscalls: [rec, ...next.syscalls].slice(0, 60) }, record: rec };
+  }
+
+  if (name === 'unlink') {
+    const path = normalizePath(sim.currentWorkingDir, String(args.path ?? ''));
+    const existing = resolvePath(sim.vfs, path);
+    if (!existing) {
+      const rec = makeRecord('file', -1, 'ENOENT', `Path "${path}" not found.`, 'Inode lookup failed.');
+      return { state: { ...next, syscalls: [rec, ...sim.syscalls].slice(0, 60) }, record: rec };
+    }
+    if (!disabledSet.has('security_subsystem')) {
+      const perm = checkVfsPermission(sim.security, existing, 'write');
+      if (!perm.allowed) {
+        const rec = makeRecord('file', -1, 'EACCES', perm.reason, 'Unlink permission check failed.');
+        return { state: { ...next, syscalls: [rec, ...sim.syscalls].slice(0, 60) }, record: rec };
+      }
+    }
+    const del = vfsDeleteNode(sim.vfs, path);
+    if (del.error) {
+      const rec = makeRecord('file', -1, 'EBUSY', del.error, 'Unlink rejected.');
+      return { state: { ...next, syscalls: [rec, ...sim.syscalls].slice(0, 60) }, record: rec };
+    }
+    next = { ...next, vfs: del.state, totalIoOperations: sim.totalIoOperations + 1 };
+    const rec = makeRecord('file', 0, null, `Unlinked "${path}" and freed its disk blocks.`, 'Removed directory entry and reclaimed blocks.');
+    return { state: { ...next, syscalls: [rec, ...next.syscalls].slice(0, 60) }, record: rec };
+  }
+
+  if (name === 'mmap') {
+    const pid = Number(args.pid ?? callerPid);
+    const sizeKB = Math.max(4, Number(args.size_kb ?? 16));
+    const proc = sim.processes.find((p) => p.pid === pid);
+    if (!proc) {
+      const rec = makeRecord('memory', -1, 'ESRCH', `Process PID ${pid} not found.`, 'Memory manager lookup failed.');
+      return { state: { ...next, syscalls: [rec, ...sim.syscalls].slice(0, 60) }, record: rec };
+    }
+    const alloc = allocateProcessMemory(sim.memory, pid, proc.name, sizeKB, tick);
+    if (alloc.error) {
+      const rec = makeRecord('memory', -1, 'ENOMEM', alloc.error, 'No free physical RAM frames.');
+      return { state: { ...next, syscalls: [rec, ...sim.syscalls].slice(0, 60) }, record: rec };
+    }
+    next = { ...next, memory: alloc.state };
+    const rec = makeRecord(
+      'memory',
+      `0x${(alloc.allocatedFrames[0] * sim.memory.pageSizeBytes).toString(16).padStart(4, '0')}`,
+      null,
+      `Mapped ${sizeKB} KB (${alloc.allocatedFrames.length} frames) for PID ${pid}.`,
+      `Updated page table for PID ${pid} with frame(s) [${alloc.allocatedFrames.join(', ')}].`
+    );
+    return { state: { ...next, syscalls: [rec, ...next.syscalls].slice(0, 60) }, record: rec };
+  }
+
+  if (name === 'munmap') {
+    const pid = Number(args.pid ?? callerPid);
+    next = { ...next, memory: deallocateProcessMemory(sim.memory, pid) };
+    const rec = makeRecord('memory', 0, null, `Released memory frames and flushed TLB for PID ${pid}.`, 'Physical frames returned to free pool.');
+    return { state: { ...next, syscalls: [rec, ...next.syscalls].slice(0, 60) }, record: rec };
+  }
+
+  if (name === 'dev_io') {
+    if (disabledSet.has('device_drivers')) {
+      const rec = makeRecord('device', -1, 'ENODEV', 'Device Drivers subsystem is disabled.', 'Driver dispatch rejected.');
+      return { state: { ...next, syscalls: [rec, ...sim.syscalls].slice(0, 60) }, record: rec };
+    }
+    const devId = String(args.device_id ?? 'dev-disk');
+    const payload = String(args.payload ?? 'IO_REQ');
+    const io = triggerDeviceIo(sim.devices, sim.interrupts, devId, payload, tick);
+    next = {
+      ...next,
+      devices: io.devices,
+      interrupts: io.interrupts,
+      totalIoOperations: sim.totalIoOperations + 1,
+    };
+    const rec = makeRecord('device', 0, null, io.message, io.message);
+    return { state: { ...next, syscalls: [rec, ...next.syscalls].slice(0, 60) }, record: rec };
+  }
+
+  if (name === 'pipe_write') {
+    if (disabledSet.has('ipc_subsystem')) {
+      const rec = makeRecord('ipc', -1, 'ENOSYS', 'IPC subsystem is disabled.', 'Pipe write rejected.');
+      return { state: { ...next, syscalls: [rec, ...sim.syscalls].slice(0, 60) }, record: rec };
+    }
+    const pipeId = String(args.pipe_id ?? 'pipe-1');
+    const msg = String(args.msg ?? 'ping');
+    const res = pipeWrite(sim.ipc, pipeId, msg);
+    if (res.error) {
+      const rec = makeRecord('ipc', -1, 'EAGAIN', res.error, 'Pipe write buffer full or missing.');
+      return { state: { ...next, syscalls: [rec, ...sim.syscalls].slice(0, 60) }, record: rec };
+    }
+    next = { ...next, ipc: res.state };
+    const rec = makeRecord('ipc', msg.length, null, `Wrote "${msg}" into pipe ${pipeId}.`, 'Appended message to kernel pipe buffer.');
+    return { state: { ...next, syscalls: [rec, ...next.syscalls].slice(0, 60) }, record: rec };
+  }
+
+  if (name === 'chmod') {
+    const path = normalizePath(sim.currentWorkingDir, String(args.path ?? ''));
+    const modeStr = String(args.octal_mode ?? '644');
+    const node = resolvePath(sim.vfs, path);
+    if (!node) {
+      const rec = makeRecord('security', -1, 'ENOENT', `Path "${path}" not found.`, 'Inode lookup failed.');
+      return { state: { ...next, syscalls: [rec, ...sim.syscalls].slice(0, 60) }, record: rec };
+    }
+    if (node.owner !== user && user !== 'root') {
+      const rec = makeRecord('security', -1, 'EPERM', `Only owner "${node.owner}" or root may chmod "${path}".`, 'Ownership check failed.');
+      return { state: { ...next, syscalls: [rec, ...sim.syscalls].slice(0, 60) }, record: rec };
+    }
+    const perms = parseOctalPermissions(modeStr);
+    if (!perms) {
+      const rec = makeRecord('security', -1, 'EINVAL', `Invalid octal mode "${modeStr}". Use 3 octal digits like 644 or 755.`, 'Mode parser failed.');
+      return { state: { ...next, syscalls: [rec, ...sim.syscalls].slice(0, 60) }, record: rec };
+    }
+    next = { ...next, vfs: vfsUpdatePermissions(sim.vfs, node.inode, perms) };
+    const rec = makeRecord('security', 0, null, `Updated permissions of "${path}" to ${modeStr}.`, `Inode #${node.inode} mode bits updated.`);
+    return { state: { ...next, syscalls: [rec, ...next.syscalls].slice(0, 60) }, record: rec };
+  }
+
+  if (name === 'getuid') {
+    const u = sim.security.users.find((usr) => usr.username === user);
+    const uid = u?.uid ?? 1000;
+    const rec = makeRecord('security', uid, null, `Current user "${user}" has UID ${uid}.`, 'Read credential structure from active task.');
+    return { state: { ...next, syscalls: [rec, ...next.syscalls].slice(0, 60) }, record: rec };
+  }
+
+  const unknown = makeRecord('process', -1, 'ENOSYS', `Unknown system call "${name}".`, 'Syscall number not mapped.');
+  return { state: { ...next, syscalls: [unknown, ...sim.syscalls].slice(0, 60) }, record: unknown };
+}
