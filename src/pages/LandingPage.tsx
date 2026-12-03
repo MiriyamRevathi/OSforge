@@ -278,3 +278,284 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <span>{user ? 'Continue to Workstation' : 'Start Building an OS'}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
+
+                {user ? (
+                  <div className="flex items-center gap-3 text-sm text-[#5C473C] dark:text-[#E7D2C3]">
+                    <span>
+                      Signed in as <strong className="font-semibold text-[#1F1612] dark:text-white">{user.name}</strong>
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      onClick={onLogout}
+                      className="text-rose-600 dark:text-rose-400 hover:underline font-medium whitespace-nowrap"
+                    >
+                      Sign out
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onOpenLogin('signup')}
+                    className="px-4 py-3 text-sm font-semibold text-[#1F1612] dark:text-[#FFF7ED] hover:text-orange-700 dark:hover:text-orange-300 underline-offset-4 hover:underline transition-colors whitespace-nowrap shrink-0"
+                  >
+                    Create local account
+                  </button>
+                )}
+              </div>
+
+              {!user && (
+                <p className="mt-4 text-xs text-[#856B5E] dark:text-[#B89D8B]">
+                  Sign in is required before opening the workstation so your OS projects, simulation
+                  snapshots, and lab progress persist to your profile.
+                </p>
+              )}
+            </div>
+
+            {/* Right Dominant Visual Anchor */}
+            <div className="lg:col-span-6">
+              <div className="h-full min-h-[280px] sm:min-h-[340px] rounded-2xl overflow-hidden border border-[#F2DFCE] dark:border-[#3D302A] bg-[#FFF3E6] dark:bg-[#221B18] relative">
+                {!heroImgFailed ? (
+                  <img
+                    src={HERO_IMAGE}
+                    alt="Isometric hardware diagram of a silicon microprocessor core surrounded by modular hardware rings and copper traces"
+                    referrerPolicy="no-referrer"
+                    onError={() => setHeroImgFailed(true)}
+                    className="w-full h-full object-cover lg:h-full"
+                  />
+                ) : (
+                  <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center bg-gradient-to-br from-[#FFF3E6] to-[#FFE4CC] dark:from-[#2E241F] dark:to-[#221B18]">
+                    <Cpu className="w-12 h-12 text-orange-600 mb-3" />
+                    <div className="font-display font-bold text-lg text-[#1F1612] dark:text-[#FFF7ED]">
+                      OSForge Virtual Hardware Core
+                    </div>
+                    <p className="text-sm text-[#5C473C] dark:text-[#E7D2C3] mt-1">
+                      Multi-core CPU, MMU, Interrupt Controller & Virtual Bus
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Full-width 4-column quantitative proof strip below hero split */}
+          <div className="mt-12 pt-8 border-t border-[#F2DFCE] dark:border-[#3D302A] grid grid-cols-2 lg:grid-cols-4 gap-8">
+            <div>
+              <div className="font-display text-3xl font-bold tabular-nums text-[#1F1612] dark:text-[#FFF7ED]">
+                17
+              </div>
+              <div className="mt-1 text-sm font-medium text-[#5C473C] dark:text-[#E7D2C3]">
+                Integrated OS Labs
+              </div>
+              <div className="text-xs text-[#856B5E] dark:text-[#B89D8B]">
+                Kernel, scheduler, MMU, VFS, IPC & shell
+              </div>
+            </div>
+            <div>
+              <div className="font-display text-3xl font-bold tabular-nums text-orange-600 dark:text-orange-400">
+                8
+              </div>
+              <div className="mt-1 text-sm font-medium text-[#5C473C] dark:text-[#E7D2C3]">
+                CPU Scheduling Engines
+              </div>
+              <div className="text-xs text-[#856B5E] dark:text-[#B89D8B]">
+                FCFS, SJF, SRTF, RR, Priority, MLQ & MLFQ
+              </div>
+            </div>
+            <div>
+              <div className="font-display text-3xl font-bold tabular-nums text-rose-600 dark:text-rose-400">
+                6
+              </div>
+              <div className="mt-1 text-sm font-medium text-[#5C473C] dark:text-[#E7D2C3]">
+                Disk & Syscall Suites
+              </div>
+              <div className="text-xs text-[#856B5E] dark:text-[#B89D8B]">
+                SCAN/C-SCAN/LOOK head traces & POSIX traps
+              </div>
+            </div>
+            <div>
+              <div className="font-display text-3xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                100%
+              </div>
+              <div className="mt-1 text-sm font-medium text-[#5C473C] dark:text-[#E7D2C3]">
+                Offline Browser Execution
+              </div>
+              <div className="text-xs text-[#856B5E] dark:text-[#B89D8B]">
+                Deterministic local simulation & IndexedDB
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Section 2: Core Capabilities Asymmetric Bento Grid */}
+        <section
+          id="capabilities"
+          className="border-t border-[#F2DFCE] dark:border-[#3D302A] bg-white dark:bg-[#1D1714] py-20"
+        >
+          <div className="max-w-[1200px] mx-auto px-6">
+            <div className="max-w-2xl">
+              <div className="text-xs font-medium text-orange-700 dark:text-orange-400 mb-2">
+                Core Capabilities
+              </div>
+              <h2
+                className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#1F1612] dark:text-[#FFF7ED]"
+                style={{ textWrap: 'balance' }}
+              >
+                Real operating-system mechanics you can step through tick by tick.
+              </h2>
+              <p className="mt-3 text-base text-[#5C473C] dark:text-[#E7D2C3] leading-relaxed">
+                Every chart, register dump, and page fault table is calculated directly from live
+                deterministic engine state rather than static mock animations.
+              </p>
+            </div>
+
+            <div className="mt-12 grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Large Asymmetric Card 1 (7 cols): Kernel Privilege Rings Visual */}
+              <div className="lg:col-span-7 rounded-2xl border border-[#F2DFCE] dark:border-[#3D302A] bg-[#FFFBF5] dark:bg-[#221B18] overflow-hidden flex flex-col">
+                <div className="p-7 pb-5">
+                  <div className="text-xs font-medium text-[#856B5E] dark:text-[#B89D8B]">
+                    01. Kernel & Privilege Isolation
+                  </div>
+                  <h3 className="mt-1.5 font-display text-xl font-bold text-[#1F1612] dark:text-[#FFF7ED]">
+                    Inspect Ring 0 kernel traps and subsystem dependencies
+                  </h3>
+                  <p className="mt-2 text-sm text-[#5C473C] dark:text-[#E7D2C3] leading-relaxed max-w-[60ch]">
+                    Switch between monolithic, microkernel, hybrid, and modular layouts. Disable
+                    individual managers—such as the virtual filesystem or IPC broker—and observe
+                    cascading impact across running user-space processes.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => onEnterApp('kernel')}
+                    className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-orange-700 dark:text-orange-400 hover:underline underline-offset-4 whitespace-nowrap"
+                  >
+                    <span>Explore Kernel Architecture Lab</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="mt-auto h-64 sm:h-72 border-t border-[#F2DFCE] dark:border-[#3D302A] bg-[#FFF3E6] dark:bg-[#171210] overflow-hidden">
+                  {!kernelImgFailed ? (
+                    <img
+                      src={KERNEL_IMAGE}
+                      alt="Concentric hardware privilege rings showing Ring 0 kernel, Ring 1 drivers, Ring 2 I/O services, and Ring 3 application layers"
+                      referrerPolicy="no-referrer"
+                      onError={() => setKernelImgFailed(true)}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-sm text-[#5C473C]">
+                      Ring 0 Kernel · Ring 1 Drivers · Ring 2 Services · Ring 3 Applications
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Asymmetric Card 2 (5 cols): Interactive Live Scheduler Preview */}
+              <div className="lg:col-span-5 rounded-2xl border border-[#F2DFCE] dark:border-[#3D302A] bg-[#FFFBF5] dark:bg-[#221B18] p-7 flex flex-col justify-between">
+                <div>
+                  <div className="text-xs font-medium text-[#856B5E] dark:text-[#B89D8B]">
+                    02. Deterministic CPU Scheduling
+                  </div>
+                  <h3 className="mt-1.5 font-display text-xl font-bold text-[#1F1612] dark:text-[#FFF7ED]">
+                    Benchmark algorithms side by side
+                  </h3>
+                  <p className="mt-2 text-sm text-[#5C473C] dark:text-[#E7D2C3] leading-relaxed">
+                    Test how quantum sizes and preemption change average waiting time, turnaround
+                    time, and context-switch overhead.
+                  </p>
+
+                  {/* Interactive algorithm switcher preview */}
+                  <div className="mt-6">
+                    <div
+                      role="tablist"
+                      aria-label="Preview scheduling algorithm"
+                      className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#FFF3E6] dark:bg-[#2E241F]"
+                    >
+                      {(
+                        [
+                          { id: 'rr', label: 'Round Robin' },
+                          { id: 'srtf', label: 'SRTF' },
+                          { id: 'fcfs', label: 'FCFS' },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={previewAlgo === tab.id}
+                          onClick={() => setPreviewAlgo(tab.id)}
+                          className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+                            previewAlgo === tab.id
+                              ? 'bg-white dark:bg-[#171210] text-orange-700 dark:text-orange-300 shadow-xs'
+                              : 'text-[#5C473C] dark:text-[#E7D2C3] hover:text-[#1F1612]'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="mt-5 pt-4 border-t border-[#F2DFCE] dark:border-[#3D302A]">
+                      <div className="text-xs font-medium text-[#5C473C] dark:text-[#E7D2C3] mb-2">
+                        {activePreview.label}
+                      </div>
+                      <div className="flex w-full h-9 rounded-lg overflow-hidden gap-0.5">
+                        {activePreview.segments.map((seg, idx) => (
+                          <div
+                            key={`${seg.pid}-${idx}`}
+                            style={{ width: seg.width }}
+                            className={`${seg.color} text-white text-xs font-mono font-semibold flex items-center justify-center`}
+                          >
+                            {seg.pid}
+                          </div>
+                        ))}
+                      </div>
+                      <div className="mt-4 grid grid-cols-2 gap-4 text-xs">
+                        <div>
+                          <div className="text-[#856B5E] dark:text-[#B89D8B]">Avg Waiting Time</div>
+                          <div className="font-mono font-semibold text-sm tabular-nums text-[#1F1612] dark:text-[#FFF7ED] mt-0.5">
+                            {activePreview.avgWait}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[#856B5E] dark:text-[#B89D8B]">Context Switches</div>
+                          <div className="font-mono font-semibold text-sm tabular-nums text-[#1F1612] dark:text-[#FFF7ED] mt-0.5">
+                            {activePreview.ctxSwitches}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-6 pt-4 border-t border-[#F2DFCE] dark:border-[#3D302A]">
+                  <button
+                    type="button"
+                    onClick={() => onEnterApp('scheduler')}
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-orange-700 dark:text-orange-400 hover:underline underline-offset-4 whitespace-nowrap"
+                  >
+                    <span>Open CPU Scheduling Simulator</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Asymmetric Row 2: Card 3 (5 cols) — Virtual Memory & MMU */}
+              <div className="lg:col-span-5 rounded-2xl border border-[#F2DFCE] dark:border-[#3D302A] bg-[#FFFBF5] dark:bg-[#221B18] p-7 flex flex-col justify-between">
+                <div>
+                  <div className="text-xs font-medium text-[#856B5E] dark:text-[#B89D8B]">
+                    03. Virtual Memory & Address Translation
+                  </div>
+                  <h3 className="mt-1.5 font-display text-xl font-bold text-[#1F1612] dark:text-[#FFF7ED]">
+                    Walk 2-level page tables and TLB lookups
+                  </h3>
+                  <p className="mt-2 text-sm text-[#5C473C] dark:text-[#E7D2C3] leading-relaxed">
+                    Enter any virtual address to trace outer directory index, inner page table
+                    entry, physical frame mapping, and page fault replacement across FIFO, LRU, LFU,
+                    and Optimal strategies.
+                  </p>
+                  <div className="mt-5 font-mono text-xs bg-[#FFF3E6] dark:bg-[#171210] border border-[#F2DFCE] dark:border-[#3D302A] rounded-xl p-4 space-y-1.5 tabular-nums text-[#5C473C] dark:text-[#E7D2C3]">
+                    <div className="flex justify-between">
+                      <span>Virtual Address</span>
+                      <span className="font-semibold text-[#1F1612] dark:text-[#FFF7ED]">0x004A_102C</span>
+                    </div>
