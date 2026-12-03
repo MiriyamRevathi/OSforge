@@ -224,3 +224,229 @@ export const IpcLabWorkspace: React.FC = () => {
                 <div key={k}>
                   {k}: &quot;{v}&quot;
                 </div>
+              ))}
+            </div>
+          </section>
+
+          {/* Semaphores, Mutexes & Signals */}
+          <section className="bg-white dark:bg-[#221B18] border border-[#F2DFCE] dark:border-[#3D302A] rounded-xl p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-display font-semibold">Synchronization &amp; Signals</h2>
+              <select
+                value={actorPid}
+                onChange={(e) => setActorPid(Number(e.target.value))}
+                className="h-8 px-2 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] text-xs font-mono"
+              >
+                {sim.processes.map((p) => (
+                  <option key={p.pid} value={p.pid}>
+                    Actor PID {p.pid} ({p.name})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] space-y-2">
+                <div className="font-semibold">
+                  Semaphore: {sem.value}/{sem.maxValue}
+                </div>
+                <div className="text-[#856B5E] font-mono">Waiting: [{sem.waitingPids.join(', ') || 'none'}]</div>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => ipcSemWait(sem.id, actorPid)}
+                    className="flex-1 py-1 bg-orange-600 text-white rounded text-xs"
+                  >
+                    wait()
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => ipcSemSignal(sem.id)}
+                    className="flex-1 py-1 border border-[#F0CFB0] rounded text-xs"
+                  >
+                    signal()
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] space-y-2">
+                <div className="font-semibold flex items-center gap-1">
+                  {mtx.locked ? <Lock className="w-3.5 h-3.5 text-amber-700" /> : <Unlock className="w-3.5 h-3.5 text-emerald-700" />}
+                  Mutex: {mtx.locked ? `Owner P${mtx.ownerPid}` : 'Unlocked'}
+                </div>
+                <div className="text-[#856B5E] font-mono">Queue: [{mtx.waitingPids.join(', ') || 'none'}]</div>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => ipcMutexLock(mtx.id, actorPid)}
+                    className="flex-1 py-1 bg-orange-600 text-white rounded text-xs"
+                  >
+                    lock()
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => ipcMutexUnlock(mtx.id)}
+                    className="flex-1 py-1 border border-[#F0CFB0] rounded text-xs"
+                  >
+                    unlock()
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 pt-2 border-t border-[#F2DFCE] dark:border-[#3D302A]">
+              <select
+                value={signalType}
+                onChange={(e) => setSignalType(e.target.value as typeof signalType)}
+                className="h-8 px-2 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] text-xs font-mono"
+              >
+                <option value="SIGUSR1">SIGUSR1</option>
+                <option value="SIGSTOP">SIGSTOP (Suspend)</option>
+                <option value="SIGCONT">SIGCONT (Resume)</option>
+                <option value="SIGTERM">SIGTERM (Terminate)</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => ipcSendSignal(1, actorPid, signalType)}
+                className="px-3 py-1.5 text-xs font-medium text-white bg-rose-600 hover:bg-rose-700 rounded-lg"
+              >
+                Send Signal to PID {actorPid}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {activeTab === 'race' && (
+        <section className="bg-white dark:bg-[#221B18] border border-[#F2DFCE] dark:border-[#3D302A] rounded-xl p-5 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-display font-semibold">
+                Producer-Consumer Synchronization &amp; Race Condition Lab
+              </h2>
+              <p className="text-xs text-[#856B5E] dark:text-[#B89D8B]">
+                Disable Mutex synchronization and trigger concurrent producer/consumer steps to observe lost-update race conditions.
+              </p>
+            </div>
+            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={pc.synchronized}
+                onChange={(e) => ipcTogglePcSync(e.target.checked)}
+                className="w-4 h-4 accent-orange-600"
+              />
+              <span>Mutex + Semaphore Protection ({pc.synchronized ? 'ON' : 'OFF'})</span>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono tabular-nums">
+            <div className="p-3 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F]">
+              <div className="text-[#856B5E] font-sans">Observed Counter</div>
+              <div className="text-lg font-semibold">{pc.sharedCounter}</div>
+            </div>
+            <div className="p-3 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F]">
+              <div className="text-[#856B5E] font-sans">Actual Buffer Length</div>
+              <div className="text-lg font-semibold">{pc.expectedCounter}</div>
+            </div>
+            <div className="p-3 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F]">
+              <div className="text-[#856B5E] font-sans">Produced / Consumed</div>
+              <div className="text-lg font-semibold">
+                {pc.producedCount} / {pc.consumedCount}
+              </div>
+            </div>
+            <div className="p-3 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F]">
+              <div className="text-[#856B5E] font-sans">Race Conditions</div>
+              <div
+                className={`text-lg font-semibold ${
+                  pc.raceConditionsDetected > 0 ? 'text-red-600' : 'text-emerald-700'
+                }`}
+              >
+                {pc.raceConditionsDetected}
+              </div>
+            </div>
+          </div>
+
+          {/* Bounded Buffer Visual */}
+          <div className="grid grid-cols-5 gap-2">
+            {Array.from({ length: pc.bufferSize }, (_, idx) => (
+              <div
+                key={idx}
+                className={`p-3 rounded-lg border text-center font-mono text-xs ${
+                  pc.buffer[idx]
+                    ? 'bg-orange-600 border-orange-900 text-white font-semibold'
+                    : 'bg-[#FFF8F0] dark:bg-[#2E241F] border-[#F2DFCE] text-[#856B5E]'
+                }`}
+              >
+                {pc.buffer[idx] ?? `Slot ${idx} (empty)`}
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => ipcStepProducerConsumer('produce')}
+              className="px-4 py-2 text-xs font-medium text-white bg-orange-600 hover:bg-orange-700 rounded-lg"
+            >
+              Produce Item
+            </button>
+            <button
+              type="button"
+              onClick={() => ipcStepProducerConsumer('consume')}
+              className="px-4 py-2 text-xs font-medium border border-[#F0CFB0] rounded-lg hover:bg-[#FFF8F0]"
+            >
+              Consume Item
+            </button>
+            <button
+              type="button"
+              onClick={() => ipcStepProducerConsumer('concurrent_race')}
+              className="px-4 py-2 text-xs font-medium text-white bg-rose-600 hover:bg-rose-700 rounded-lg"
+            >
+              Simulate Concurrent Step (Producer + Consumer)
+            </button>
+          </div>
+
+          <div className="space-y-1 text-xs font-mono bg-[#FFF8F0] dark:bg-[#2E241F] p-3 rounded-lg">
+            {pc.log.map((line, i) => (
+              <div key={i} className={line.startsWith('RACE') ? 'text-red-600 font-semibold' : 'text-[#5C473C] dark:text-[#E7D2C3]'}>
+                {line}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {activeTab === 'deadlock' && (
+        <div className="space-y-6">
+          {/* Resource Allocation Graph & Deadlock Detector */}
+          <section className="bg-white dark:bg-[#221B18] border border-[#F2DFCE] dark:border-[#3D302A] rounded-xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-display font-semibold">
+                  Resource Allocation Graph &amp; Wait-For Cycle Detector
+                </h2>
+                <p className="text-xs text-[#856B5E]">
+                  Circles = Processes (P1–P3) · Rectangles = Resources (R1–R3) · Solid = Assigned · Dashed = Request
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => ipcSetResourceEdges(DEADLOCK_EDGES)}
+                  className="px-3 py-1.5 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100"
+                >
+                  Inject Circular Deadlock
+                </button>
+                <button
+                  type="button"
+                  onClick={() => ipcSetResourceEdges(SAFE_EDGES)}
+                  className="px-3 py-1.5 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100"
+                >
+                  Resolve Cycle (Safe Graph)
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+              <div className="lg:col-span-7">
+                <svg
