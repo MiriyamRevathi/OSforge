@@ -464,3 +464,237 @@ export interface IpcSignalLog {
   signal: 'SIGTERM' | 'SIGSTOP' | 'SIGCONT' | 'SIGUSR1' | 'SIGKILL';
   handled: boolean;
   effect: string;
+}
+
+export interface ResourceGraphEdge {
+  from: string; // e.g. "P1" or "R1"
+  to: string;
+  kind: 'assignment' | 'request';
+}
+
+export interface DeadlockDetectionResult {
+  hasDeadlock: boolean;
+  cycleNodes: string[];
+  waitForEdges: { from: string; to: string; resource: string }[];
+  explanation: string;
+}
+
+export interface BankersInput {
+  processes: string[];
+  resources: string[];
+  available: number[];
+  max: number[][];
+  allocation: number[][];
+}
+
+export interface BankersStep {
+  step: number;
+  process: string;
+  need: number[];
+  workBefore: number[];
+  workAfter: number[];
+}
+
+export interface BankersResult {
+  isSafe: boolean;
+  safeSequence: string[];
+  need: number[][];
+  steps: BankersStep[];
+  explanation: string;
+}
+
+export interface ProducerConsumerState {
+  bufferSize: number;
+  buffer: string[];
+  synchronized: boolean;
+  producedCount: number;
+  consumedCount: number;
+  raceConditionsDetected: number;
+  sharedCounter: number;
+  expectedCounter: number;
+  log: string[];
+}
+
+export interface IpcState {
+  pipes: IpcPipe[];
+  messageQueues: IpcMessageQueue[];
+  sharedMemory: IpcSharedMemory[];
+  semaphores: IpcSemaphore[];
+  mutexes: IpcMutex[];
+  signals: IpcSignalLog[];
+  resourceEdges: ResourceGraphEdge[];
+  producerConsumer: ProducerConsumerState;
+}
+
+// --- System Calls ---
+
+export type SyscallCategory = 'process' | 'file' | 'memory' | 'device' | 'ipc' | 'security';
+
+export interface SyscallTransitionStep {
+  phase: 'User Mode' | 'Trap / Interrupt' | 'Kernel Dispatcher' | 'Subsystem Execution' | 'Return to User';
+  detail: string;
+  ring: 3 | 0;
+}
+
+export interface SyscallExecutionRecord {
+  id: string;
+  tick: number;
+  name: string;
+  category: SyscallCategory;
+  callerPid: number;
+  callerUser: string;
+  args: Record<string, string | number>;
+  returnValue: number | string;
+  errno: string | null;
+  summary: string;
+  steps: SyscallTransitionStep[];
+}
+
+// --- Devices & I/O ---
+
+export type IoTransferMode = 'polling' | 'interrupt' | 'dma';
+
+export interface VirtualDeviceState {
+  id: string;
+  name: string;
+  type: 'keyboard' | 'display' | 'disk' | 'timer' | 'network' | 'generic';
+  irq: number;
+  enabled: boolean;
+  mode: IoTransferMode;
+  status: 'idle' | 'busy' | 'irq_pending' | 'error';
+  bufferCapacity: number;
+  buffer: string[];
+  bytesTransferred: number;
+  interruptCount: number;
+  dmaActive: boolean;
+  cpuCyclesSpent: number;
+}
+
+export interface InterruptEvent {
+  id: string;
+  tick: number;
+  irq: number;
+  deviceId: string;
+  deviceName: string;
+  mode: IoTransferMode;
+  handlerAction: string;
+  acknowledged: boolean;
+}
+
+// --- Security & Permissions ---
+
+export interface SimulatedUser {
+  uid: number;
+  username: string;
+  groups: string[];
+  privilegeLevel: 'root' | 'standard' | 'restricted';
+  homeDir: string;
+}
+
+export interface SecurityAuditEntry {
+  id: string;
+  tick: number;
+  user: string;
+  ring: 0 | 3;
+  action: string;
+  target: string;
+  allowed: boolean;
+  reason: string;
+}
+
+export interface SecurityState {
+  currentUser: string;
+  currentRing: 0 | 3;
+  users: SimulatedUser[];
+  auditLog: SecurityAuditEntry[];
+}
+
+// --- Metrics & Telemetry ---
+
+export interface MetricsSample {
+  tick: number;
+  cpuUtilization: number;
+  coreLoads: number[];
+  runningCount: number;
+  readyCount: number;
+  waitingCount: number;
+  terminatedCount: number;
+  memoryUsedPercent: number;
+  pageFaults: number;
+  tlbHitRate: number;
+  diskUsedPercent: number;
+  ioOperations: number;
+  contextSwitches: number;
+}
+
+// --- Simulation Events (Discriminated Union) ---
+
+export type SimulationEvent =
+  | { id: string; tick: number; type: 'PROCESS_STATE'; pid: number; message: string }
+  | { id: string; tick: number; type: 'CONTEXT_SWITCH'; fromPid: number | null; toPid: number | null; message: string }
+  | { id: string; tick: number; type: 'MEMORY_EVENT'; pid: number | null; pageFault: boolean; message: string }
+  | { id: string; tick: number; type: 'FS_EVENT'; path: string; message: string }
+  | { id: string; tick: number; type: 'IPC_EVENT'; primitive: string; message: string }
+  | { id: string; tick: number; type: 'IRQ_EVENT'; irq: number; deviceName: string; message: string }
+  | { id: string; tick: number; type: 'SYSCALL_EVENT'; syscall: string; message: string }
+  | { id: string; tick: number; type: 'SECURITY_EVENT'; allowed: boolean; message: string };
+
+// --- Persistence & Learning ---
+
+export interface SavedExperiment {
+  id: string;
+  projectId: string;
+  name: string;
+  lab: WorkspaceId;
+  createdAt: number;
+  notes: string;
+  payload: Record<string, unknown>;
+}
+
+export interface SimulationSnapshot {
+  id: string;
+  projectId: string;
+  label: string;
+  tick: number;
+  createdAt: number;
+  processCount: number;
+  memoryUsedPercent: number;
+  stateJson: string;
+}
+
+export interface LearningProgress {
+  completedChallenges: string[];
+  completedLessons: string[];
+  quizAnswers: Record<string, number>;
+  updatedAt: number;
+}
+
+export interface UserPreferences {
+  theme: 'vibrant' | 'high-contrast' | 'dark';
+  simulationSpeedMs: number;
+  autoSave: boolean;
+  showInspectorByDefault: boolean;
+  terminalFontSize: 'sm' | 'md' | 'lg';
+  defaultCpuCores: number;
+  defaultRamMB: number;
+}
+
+export interface SimulationState {
+  tick: number;
+  running: boolean;
+  nextPid: number;
+  processes: VirtualProcess[];
+  processHistory: ProcessHistoryEvent[];
+  memory: MemoryState;
+  vfs: VfsState;
+  ipc: IpcState;
+  devices: VirtualDeviceState[];
+  interrupts: InterruptEvent[];
+  syscalls: SyscallExecutionRecord[];
+  security: SecurityState;
+  events: SimulationEvent[];
+  metricsHistory: MetricsSample[];
+  totalContextSwitches: number;
+  totalIoOperations: number;
+  currentWorkingDir: string;
+}
