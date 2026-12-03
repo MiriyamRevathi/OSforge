@@ -324,3 +324,167 @@ export const DesignerWorkspace: React.FC = () => {
                 value={config.pageSizeKB}
                 onChange={(e) => updateField('pageSizeKB', Number(e.target.value))}
                 className="w-full h-9 px-2.5 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] dark:border-[#57453C] text-sm font-mono"
+              >
+                {[1, 2, 4, 8, 16, 64].map((kb) => (
+                  <option key={kb} value={kb}>
+                    {kb} KB
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-[#5C473C] dark:text-[#E7D2C3]">Max Processes</label>
+              <input
+                type="number"
+                min={4}
+                max={512}
+                value={config.maxProcesses}
+                onChange={(e) => updateField('maxProcesses', Number(e.target.value))}
+                className="w-full h-9 px-3 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] dark:border-[#57453C] text-sm font-mono tabular-nums"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-[#5C473C] dark:text-[#E7D2C3]">TLB Capacity (Entries)</label>
+              <input
+                type="number"
+                min={1}
+                max={64}
+                value={config.tlbEntries}
+                onChange={(e) => updateField('tlbEntries', Number(e.target.value))}
+                className="w-full h-9 px-3 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] dark:border-[#57453C] text-sm font-mono tabular-nums"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* Subsystems: Scheduler & Filesystem */}
+        <section className="bg-white dark:bg-[#221B18] border border-[#F2DFCE] dark:border-[#3D302A] rounded-xl p-5 space-y-4">
+          <h2 className="text-sm font-display font-semibold text-[#1F1612] dark:text-[#FFF7ED]">
+            Scheduler, Paging &amp; Filesystem Policies
+          </h2>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="col-span-2 sm:col-span-1 space-y-1">
+              <label className="text-xs font-medium text-[#5C473C] dark:text-[#E7D2C3]">Default CPU Scheduler</label>
+              <select
+                value={config.defaultScheduler}
+                onChange={(e) => updateField('defaultScheduler', e.target.value as SchedulingAlgorithm)}
+                className="w-full h-9 px-2.5 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] dark:border-[#57453C] text-sm"
+              >
+                {(Object.keys(SCHEDULER_LABELS) as SchedulingAlgorithm[]).map((alg) => (
+                  <option key={alg} value={alg}>
+                    {SCHEDULER_LABELS[alg]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="col-span-2 sm:col-span-1 space-y-1">
+              <label className="text-xs font-medium text-[#5C473C] dark:text-[#E7D2C3]">Time Quantum (Ticks)</label>
+              <input
+                type="number"
+                min={1}
+                max={32}
+                value={config.timeQuantum}
+                onChange={(e) => updateField('timeQuantum', Number(e.target.value))}
+                className="w-full h-9 px-3 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] dark:border-[#57453C] text-sm font-mono tabular-nums"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-[#5C473C] dark:text-[#E7D2C3]">Filesystem Profile</label>
+              <select
+                value={config.filesystemType}
+                onChange={(e) =>
+                  updateField('filesystemType', e.target.value as OSProjectConfig['filesystemType'])
+                }
+                className="w-full h-9 px-2.5 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] dark:border-[#57453C] text-sm"
+              >
+                <option value="ext-like">ext-like (Inode + Direct/Indirect)</option>
+                <option value="fat-like">FAT-like (Allocation Table)</option>
+                <option value="osfs-simple">OSFS Educational</option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-[#5C473C] dark:text-[#E7D2C3]">Block Allocation</label>
+              <select
+                value={config.allocationMethod}
+                onChange={(e) => updateField('allocationMethod', e.target.value as FilesystemAllocationMethod)}
+                className="w-full h-9 px-2.5 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] dark:border-[#57453C] text-sm"
+              >
+                <option value="contiguous">Contiguous Allocation</option>
+                <option value="linked">Linked Allocation</option>
+                <option value="indexed">Indexed Allocation</option>
+              </select>
+            </div>
+
+            <div className="col-span-2 space-y-1">
+              <label className="text-xs font-medium text-[#5C473C] dark:text-[#E7D2C3]">Page Replacement Policy</label>
+              <select
+                value={config.pageReplacement}
+                onChange={(e) => updateField('pageReplacement', e.target.value as PageReplacementAlgorithm)}
+                className="w-full h-9 px-2.5 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] dark:border-[#57453C] text-sm"
+              >
+                <option value="lru">Least Recently Used (LRU)</option>
+                <option value="fifo">First In First Out (FIFO)</option>
+                <option value="clock">Clock / Second Chance</option>
+                <option value="optimal">Optimal (Belady Reference)</option>
+              </select>
+            </div>
+          </div>
+        </section>
+
+        {/* Peripheral Hardware Configuration */}
+        <section className="bg-white dark:bg-[#221B18] border border-[#F2DFCE] dark:border-[#3D302A] rounded-xl p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-display font-semibold text-[#1F1612] dark:text-[#FFF7ED]">
+              Virtual Device Bus Configuration
+            </h2>
+            {projects.length > 1 && (
+              <button
+                type="button"
+                onClick={() => deleteProject(active.id)}
+                className="flex items-center gap-1 text-xs font-medium text-red-600 hover:underline"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete Project
+              </button>
+            )}
+          </div>
+
+          <div className="divide-y divide-[#FFEDD5] dark:divide-[#3D302A]">
+            {config.devices.map((dev, idx) => (
+              <div key={dev.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                <div className="min-w-0">
+                  <div className="font-medium text-[#1F1612] dark:text-[#FFF7ED]">{dev.name}</div>
+                  <div className="text-[#856B5E] dark:text-[#B89D8B] font-mono">
+                    IRQ #{dev.irq} · {dev.dmaSupported ? 'DMA capable' : 'Programmed I/O'}
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={dev.enabled}
+                    onChange={(e) => {
+                      const next = config.devices.map((d, i) =>
+                        i === idx ? { ...d, enabled: e.target.checked } : d
+                      );
+                      updateField('devices', next);
+                    }}
+                    className="w-4 h-4 accent-orange-600"
+                  />
+                  <span className="text-[#5C473C] dark:text-[#E7D2C3]">
+                    {dev.enabled ? 'Enabled' : 'Disabled'}
+                  </span>
+                </label>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+};
