@@ -116,3 +116,122 @@ export function cloneVirtualProcess(
     },
   };
 }
+
+export function transitionProcessState(
+  process: VirtualProcess,
+  targetState: ProcessState,
+  tick: number,
+  reason: string
+): { process: VirtualProcess; event: ProcessHistoryEvent | null; error?: string } {
+  if (process.state === targetState) {
+    return { process, event: null };
+  }
+  if (!canTransition(process.state, targetState)) {
+    return {
+      process,
+      event: null,
+      error: `Invalid transition from ${process.state} to ${targetState} for PID ${process.pid}`,
+    };
+  }
+
+  const next: VirtualProcess = {
+    ...process,
+    state: targetState,
+    coreId: targetState === 'Running' ? (process.coreId ?? 0) : null,
+    startTime: targetState === 'Running' && process.startTime === null ? tick : process.startTime,
+    completionTime: targetState === 'Terminated' ? tick : process.completionTime,
+    contextSwitches:
+      (process.state === 'Running' && targetState !== 'Running') ||
+      (process.state !== 'Running' && targetState === 'Running')
+        ? process.contextSwitches + 1
+        : process.contextSwitches,
+  };
+
+  const event: ProcessHistoryEvent = {
+    id: `ph-${tick}-${process.pid}-${process.state}-${targetState}-${Math.abs(reason.length)}`,
+    tick,
+    pid: process.pid,
+    processName: process.name,
+    fromState: process.state,
+    toState: targetState,
+    reason,
+  };
+
+  return { process: next, event };
+}
+
+export interface ProcessTreeNode {
+  process: VirtualProcess;
+  children: ProcessTreeNode[];
+}
+
+export function buildProcessTree(processes: VirtualProcess[]): ProcessTreeNode[] {
+  const byPid = new Map<number, ProcessTreeNode>();
+  for (const p of processes) {
+    byPid.set(p.pid, { process: p, children: [] });
+  }
+  const roots: ProcessTreeNode[] = [];
+  for (const p of processes) {
+    const node = byPid.get(p.pid)!;
+    const parent = byPid.get(p.ppid);
+    if (parent && p.ppid !== p.pid) {
+      parent.children.push(node);
+    } else {
+      roots.push(node);
+    }
+  }
+  return roots;
+}
+
+export function createInitialProcesses(): VirtualProcess[] {
+  return [
+    createVirtualProcess({
+      pid: 1,
+      ppid: 0,
+      name: 'init',
+      owner: 'root',
+      priority: 1,
+      arrivalTime: 0,
+      cpuBurst: 12,
+      ioBurst: 0,
+      memoryKB: 256,
+      initialState: 'Ready',
+    }),
+    createVirtualProcess({
+      pid: 2,
+      ppid: 1,
+      name: 'vfs_daemon',
+      owner: 'root',
+      priority: 2,
+      arrivalTime: 0,
+      cpuBurst: 8,
+      ioBurst: 2,
+      memoryKB: 384,
+      initialState: 'Ready',
+    }),
+    createVirtualProcess({
+      pid: 3,
+      ppid: 1,
+      name: 'shell_tty0',
+      owner: 'engineer',
+      priority: 4,
+      arrivalTime: 1,
+      cpuBurst: 6,
+      ioBurst: 2,
+      memoryKB: 192,
+      initialState: 'Ready',
+    }),
+    createVirtualProcess({
+      pid: 4,
+      ppid: 3,
+      name: 'compiler_job',
+      owner: 'engineer',
+      priority: 5,
+      arrivalTime: 2,
+      cpuBurst: 10,
+      ioBurst: 1,
+      memoryKB: 512,
+      initialState: 'New',
+    }),
+  ];
+}
