@@ -442,3 +442,226 @@ export function vfsDeleteNode(
       nextNodes[id] = v;
     }
   }
+
+  return {
+    state: {
+      ...state,
+      blocks,
+      nodes: nextNodes,
+      fileDescriptors: state.fileDescriptors.map((fd) =>
+        toDelete.has(fd.inode) ? { ...fd, state: 'closed' as const } : fd
+      ),
+    },
+  };
+}
+
+export function vfsMoveOrRename(
+  state: VfsState,
+  srcPath: string,
+  destPath: string
+): { state: VfsState; error?: string } {
+  const src = resolvePath(state, srcPath);
+  if (!src) return { state, error: `Source "${srcPath}" not found.` };
+  if (src.inode === state.rootInode) return { state, error: 'Cannot move root directory.' };
+
+  const normDest = normalizePath('/', destPath);
+  const existingDest = resolvePath(state, normDest);
+
+  let targetParent: VfsNode;
+  let newName: string;
+
+  if (existingDest && existingDest.type === 'directory') {
+    targetParent = existingDest;
+    newName = src.name;
+  } else {
+    const parts = normDest.split('/').filter(Boolean);
+    newName = parts[parts.length - 1];
+    const parentPath = '/' + parts.slice(0, -1).join('/');
+    const parent = resolvePath(state, parentPath);
+    if (!parent || parent.type !== 'directory') {
+      return { state, error: `Destination parent "${parentPath}" not found.` };
+    }
+    targetParent = parent;
+  }
+
+  if (targetParent.children.some((id) => state.nodes[id]?.name === newName && id !== src.inode)) {
+    return { state, error: `Destination "${newName}" already exists.` };
+  }
+
+  const oldParent = src.parentInode !== null ? state.nodes[src.parentInode] : null;
+  const nextNodes = { ...state.nodes };
+
+  if (oldParent && oldParent.inode !== targetParent.inode) {
+    nextNodes[oldParent.inode] = {
+      ...oldParent,
+      children: oldParent.children.filter((id) => id !== src.inode),
+      modifiedAt: Date.now(),
+    };
+    nextNodes[targetParent.inode] = {
+      ...targetParent,
+      children: [...targetParent.children, src.inode],
+      modifiedAt: Date.now(),
+    };
+  }
+
+  nextNodes[src.inode] = {
+    ...src,
+    name: newName,
+    parentInode: targetParent.inode,
+    modifiedAt: Date.now(),
+  };
+
+  const blocks = state.blocks.map((b) =>
+    b.inode === src.inode ? { ...b, fileName: newName } : { ...b }
+  );
+
+  return { state: { ...state, nodes: nextNodes, blocks } };
+}
+
+export function vfsCopyFile(
+  state: VfsState,
+  srcPath: string,
+  destPath: string
+): { state: VfsState; error?: string } {
+  const src = resolvePath(state, srcPath);
+  if (!src) return { state, error: `Source "${srcPath}" not found.` };
+  if (src.type !== 'file') return { state, error: 'Copy currently supports files.' };
+
+  const normDest = normalizePath('/', destPath);
+  const existingDest = resolvePath(state, normDest);
+  const finalPath =
+    existingDest && existingDest.type === 'directory'
+      ? normalizePath(normDest, src.name)
+      : normDest;
+
+  return vfsCreateNode(state, finalPath, 'file', src.owner, src.content);
+}
+
+export function vfsUpdatePermissions(
+  state: VfsState,
+  inode: number,
+  permissions: FilePermissions,
+  owner?: string
+): VfsState {
+  const node = state.nodes[inode];
+  if (!node) return state;
+  return {
+    ...state,
+    nodes: {
+      ...state.nodes,
+      [inode]: {
+        ...node,
+        permissions,
+        owner: owner ?? node.owner,
+        modifiedAt: Date.now(),
+      },
+    },
+  };
+}
+
+export function vfsOpenFile(
+  state: VfsState,
+  fullPath: string,
+  pid: number,
+  mode: 'r' | 'w' | 'rw' = 'r'
+): { state: VfsState; fd?: FileDescriptor; error?: string } {
+  const node = resolvePath(state, fullPath);
+  if (!node) return { state, error: `File "${fullPath}" not found.` };
+  if (node.type !== 'file') return { state, error: `"${fullPath}" is a directory.` };
+
+  const fd: FileDescriptor = {
+    fd: state.nextFd,
+    pid,
+    inode: node.inode,
+    path: getNodePath(state, node.inode),
+    mode,
+    offset: 0,
+    state: 'open',
+  };
+
+  return {
+    state: {
+      ...state,
+      nextFd: state.nextFd + 1,
+      fileDescriptors: [fd, ...state.fileDescriptors].slice(0, 40),
+    },
+    fd,
+  };
+}
+
+export function vfsCloseFd(state: VfsState, fdNum: number): VfsState {
+  return {
+    ...state,
+    fileDescriptors: state.fileDescriptors.map((fd) =>
+      fd.fd === fdNum ? { ...fd, state: 'closed' as const } : fd
+    ),
+  };
+}
+
+export function vfsRebuildAllocation(
+  state: VfsState,
+  method: FilesystemAllocationMethod
+): VfsState {
+  let blocks: DiskBlock[] = Array.from({ length: state.totalBlocks }, (_, idx) => ({
+    index: idx,
+    inode: idx < 2 ? 0 : null,
+    fileName: idx === 0 ? 'superblock' : idx === 1 ? 'inode_table' : null,
+    role: idx < 2 ? 'system' : 'free',
+    nextBlock: null,
+  }));
+
+  const nextNodes: Record<number, VfsNode> = {};
+  for (const node of Object.values(state.nodes)) {
+    if (node.type === 'file') {
+      const needed = Math.max(1, Math.ceil(node.sizeBytes / state.blockSizeBytes));
+      const alloc = allocateBlocks(blocks, method, node.inode, node.name, needed);
+      if (!alloc.error) {
+        blocks = alloc.blocks;
+        nextNodes[node.inode] = {
+          ...node,
+          blocks: alloc.allocated,
+          indexBlock: alloc.indexBlock,
+        };
+      } else {
+        nextNodes[node.inode] = { ...node, blocks: [], indexBlock: null };
+      }
+    } else {
+      nextNodes[node.inode] = { ...node };
+    }
+  }
+
+  return {
+    ...state,
+    allocationMethod: method,
+    blocks,
+    nodes: nextNodes,
+  };
+}
+
+export function getVfsDiskStats(state: VfsState) {
+  const usedBlocks = state.blocks.filter((b) => b.role !== 'free').length;
+  const freeBlocks = state.totalBlocks - usedBlocks;
+  const usedPercent = Number(((usedBlocks / state.totalBlocks) * 100).toFixed(1));
+
+  // Count free fragments (number of separate contiguous free runs)
+  let freeRuns = 0;
+  let inRun = false;
+  for (const b of state.blocks) {
+    if (b.role === 'free' && !inRun) {
+      freeRuns++;
+      inRun = true;
+    } else if (b.role !== 'free') {
+      inRun = false;
+    }
+  }
+
+  return {
+    totalBlocks: state.totalBlocks,
+    usedBlocks,
+    freeBlocks,
+    usedPercent,
+    freeFragments: freeRuns,
+    fileCount: Object.values(state.nodes).filter((n) => n.type === 'file').length,
+    dirCount: Object.values(state.nodes).filter((n) => n.type === 'directory').length,
+  };
+}
