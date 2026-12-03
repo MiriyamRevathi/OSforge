@@ -79,3 +79,84 @@ export function runDiskScheduler(
       if (direction === 'up') {
         order = [...right];
         if (left.length > 0) {
+          if (order[order.length - 1] !== clampedMax) order.push(clampedMax);
+          order.push(...[...left].reverse());
+        }
+      } else {
+        order = [...left].reverse();
+        if (right.length > 0) {
+          if (order[order.length - 1] !== 0) order.push(0);
+          order.push(...right);
+        }
+      }
+    } else if (algorithm === 'cscan') {
+      if (direction === 'up') {
+        order = [...right];
+        if (left.length > 0) {
+          if (order[order.length - 1] !== clampedMax) order.push(clampedMax);
+          order.push(0);
+          order.push(...left);
+        }
+      } else {
+        order = [...left].reverse();
+        if (right.length > 0) {
+          if (order[order.length - 1] !== 0) order.push(0);
+          order.push(clampedMax);
+          order.push(...[...right].reverse());
+        }
+      }
+    } else if (algorithm === 'look') {
+      if (direction === 'up') {
+        order = [...right, ...[...left].reverse()];
+      } else {
+        order = [...[...left].reverse(), ...right];
+      }
+    } else if (algorithm === 'clook') {
+      if (direction === 'up') {
+        order = [...right, ...left];
+      } else {
+        order = [...[...left].reverse(), ...[...right].reverse()];
+      }
+    }
+  }
+
+  const sequence = [headStart, ...order];
+  const steps: DiskScheduleStep[] = [];
+  let cumulative = 0;
+
+  for (let i = 1; i < sequence.length; i++) {
+    const fromCylinder = sequence[i - 1];
+    const toCylinder = sequence[i];
+    const seekDistance = Math.abs(toCylinder - fromCylinder);
+    cumulative += seekDistance;
+    steps.push({
+      step: i,
+      fromCylinder,
+      toCylinder,
+      seekDistance,
+      cumulativeSeek: cumulative,
+    });
+  }
+
+  return {
+    algorithm,
+    initialHead: headStart,
+    maxCylinder: clampedMax,
+    direction,
+    sequence,
+    steps,
+    totalSeekDistance: cumulative,
+    averageSeekDistance: Number((cumulative / cleanRequests.length).toFixed(2)),
+  };
+}
+
+export function compareDiskAlgorithms(
+  requests: number[],
+  initialHead: number,
+  maxCylinder = 199,
+  direction: 'up' | 'down' = 'up'
+): DiskScheduleResult[] {
+  return ALL_DISK_ALGORITHMS.map((alg) =>
+    runDiskScheduler(requests, initialHead, alg, maxCylinder, direction)
+  );
+}
