@@ -178,3 +178,183 @@ export function shmWrite(state: IpcState, shmId: string, key: string, value: str
     ),
   };
 }
+
+export function semaphoreWait(state: IpcState, semId: string, pid: number): { state: IpcState; blocked: boolean } {
+  let blocked = false;
+  const semaphores = state.semaphores.map((s) => {
+    if (s.id !== semId) return s;
+    if (s.value > 0) {
+      return { ...s, value: s.value - 1 };
+    }
+    blocked = true;
+    const waiting = s.waitingPids.includes(pid) ? s.waitingPids : [...s.waitingPids, pid];
+    return { ...s, waitingPids: waiting };
+  });
+  return { state: { ...state, semaphores }, blocked };
+}
+
+export function semaphoreSignal(state: IpcState, semId: string): { state: IpcState; wokePid: number | null } {
+  let wokePid: number | null = null;
+  const semaphores = state.semaphores.map((s) => {
+    if (s.id !== semId) return s;
+    if (s.waitingPids.length > 0) {
+      wokePid = s.waitingPids[0];
+      return { ...s, waitingPids: s.waitingPids.slice(1) };
+    }
+    return { ...s, value: Math.min(s.maxValue, s.value + 1) };
+  });
+  return { state: { ...state, semaphores }, wokePid };
+}
+
+export function mutexLock(state: IpcState, mutexId: string, pid: number): { state: IpcState; acquired: boolean } {
+  let acquired = false;
+  const mutexes = state.mutexes.map((m) => {
+    if (m.id !== mutexId) return m;
+    if (!m.locked) {
+      acquired = true;
+      return { ...m, locked: true, ownerPid: pid };
+    }
+    if (m.ownerPid === pid) {
+      acquired = true;
+      return m;
+    }
+    const waiting = m.waitingPids.includes(pid) ? m.waitingPids : [...m.waitingPids, pid];
+    return { ...m, waitingPids: waiting };
+  });
+  return { state: { ...state, mutexes }, acquired };
+}
+
+export function mutexUnlock(state: IpcState, mutexId: string): { state: IpcState; nextOwner: number | null } {
+  let nextOwner: number | null = null;
+  const mutexes = state.mutexes.map((m) => {
+    if (m.id !== mutexId) return m;
+    if (m.waitingPids.length > 0) {
+      nextOwner = m.waitingPids[0];
+      return {
+        ...m,
+        locked: true,
+        ownerPid: nextOwner,
+        waitingPids: m.waitingPids.slice(1),
+      };
+    }
+    return { ...m, locked: false, ownerPid: null };
+  });
+  return { state: { ...state, mutexes }, nextOwner };
+}
+
+export function stepProducerConsumer(
+  state: IpcState,
+  action: 'produce' | 'consume' | 'concurrent_race'
+): IpcState {
+  const pc = state.producerConsumer;
+
+  if (action === 'produce') {
+    if (pc.buffer.length >= pc.bufferSize) {
+      return {
+        ...state,
+        producerConsumer: {
+          ...pc,
+          log: ['Producer blocked: bounded buffer is full.', ...pc.log].slice(0, 12),
+        },
+      };
+    }
+    const nextNum = pc.producedCount + 1;
+    const item = `item_${String(nextNum).padStart(2, '0')}`;
+    return {
+      ...state,
+      producerConsumer: {
+        ...pc,
+        buffer: [...pc.buffer, item],
+        producedCount: nextNum,
+        sharedCounter: pc.sharedCounter + 1,
+        expectedCounter: pc.expectedCounter + 1,
+        log: [`Produced ${item} (mutex ${pc.synchronized ? 'held' : 'bypassed'}).`, ...pc.log].slice(0, 12),
+      },
+    };
+  }
+
+  if (action === 'consume') {
+    if (pc.buffer.length === 0) {
+      return {
+        ...state,
+        producerConsumer: {
+          ...pc,
+          log: ['Consumer blocked: bounded buffer is empty.', ...pc.log].slice(0, 12),
+        },
+      };
+    }
+    const [consumed, ...rest] = pc.buffer;
+    return {
+      ...state,
+      producerConsumer: {
+        ...pc,
+        buffer: rest,
+        consumedCount: pc.consumedCount + 1,
+        sharedCounter: Math.max(0, pc.sharedCounter - 1),
+        expectedCounter: Math.max(0, pc.expectedCounter - 1),
+        log: [`Consumed ${consumed} from buffer.`, ...pc.log].slice(0, 12),
+      },
+    };
+  }
+
+  // Deterministic concurrent produce+consume step to demonstrate race condition when unsynchronized
+  const nextNum = pc.producedCount + 1;
+  const item = `item_${String(nextNum).padStart(2, '0')}`;
+  if (pc.synchronized) {
+    const buf = pc.buffer.length < pc.bufferSize ? [...pc.buffer, item] : [...pc.buffer];
+    const removed = buf.shift();
+    return {
+      ...state,
+      producerConsumer: {
+        ...pc,
+        buffer: buf,
+        producedCount: pc.producedCount + 1,
+        consumedCount: removed ? pc.consumedCount + 1 : pc.consumedCount,
+        sharedCounter: buf.length,
+        expectedCounter: buf.length,
+        log: [
+          `Synchronized concurrent step: Mutex serialized Producer (+1) and Consumer (-1). Counter intact (${buf.length}).`,
+          ...pc.log,
+        ].slice(0, 12),
+      },
+    };
+  } else {
+    // Unsynchronized interleaving: both threads read stale counter before writing back (lost update)
+    const buf = pc.buffer.length < pc.bufferSize ? [...pc.buffer, item] : [...pc.buffer];
+    const removed = buf.shift();
+    const driftedCounter = pc.sharedCounter + 1; // Consumer's decrement lost due to stale read!
+    return {
+      ...state,
+      producerConsumer: {
+        ...pc,
+        buffer: buf,
+        producedCount: pc.producedCount + 1,
+        consumedCount: removed ? pc.consumedCount + 1 : pc.consumedCount,
+        sharedCounter: driftedCounter,
+        expectedCounter: buf.length,
+        raceConditionsDetected: pc.raceConditionsDetected + 1,
+        log: [
+          `RACE CONDITION: Lost update on sharedCounter! Observed ${driftedCounter}, actual buffer length ${buf.length}.`,
+          ...pc.log,
+        ].slice(0, 12),
+      },
+    };
+  }
+}
+
+export function detectDeadlockFromEdges(edges: ResourceGraphEdge[]): DeadlockDetectionResult {
+  // Build Wait-For Graph: If Pi requests Rk and Rk is assigned to Pj, then Pi -> Pj
+  const resourceOwner = new Map<string, string>();
+  for (const e of edges) {
+    if (e.kind === 'assignment') {
+      resourceOwner.set(e.from, e.to);
+    }
+  }
+
+  const waitForEdges: { from: string; to: string; resource: string }[] = [];
+  const adj = new Map<string, string[]>();
+
+  for (const e of edges) {
+    if (e.kind === 'request') {
+      const owner = resourceOwner.get(e.to);
+      if (owner && owner !== e.from) {
