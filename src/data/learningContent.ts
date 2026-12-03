@@ -134,3 +134,140 @@ export const GUIDED_LESSONS: GuidedLesson[] = [
         'There exists at least one execution sequence where every process can obtain its remaining Need and finish',
         'CPU utilization stays below 50%',
         'No two processes share the same priority level',
+      ],
+      correctIndex: 1,
+      explanation:
+        'A state is safe if the OS can order all processes so each one can satisfy its maximum remaining resource need using currently available + previously released resources.',
+    },
+  },
+];
+
+export const PRACTICAL_CHALLENGES: PracticalChallenge[] = [
+  {
+    id: 'challenge-reduce-wait',
+    title: 'Reduce Average Waiting Time',
+    difficulty: 'Foundations',
+    targetWorkspace: 'scheduler',
+    objective:
+      'In the CPU Scheduling Simulator, select a scheduling algorithm that achieves an average waiting time strictly lower than FCFS on the active workload.',
+    hint: 'Try Shortest Job First (SJF) or Shortest Remaining Time First (SRTF) on the default workload, then click Verify Challenge.',
+    explanation:
+      'By scheduling shorter bursts ahead of long CPU-bound jobs, SJF/SRTF eliminate the FCFS convoy effect and sharply reduce average waiting time.',
+  },
+  {
+    id: 'challenge-resolve-deadlock',
+    title: 'Resolve a Simulated Deadlock',
+    difficulty: 'Intermediate',
+    targetWorkspace: 'ipc',
+    objective:
+      'Ensure the IPC Resource Allocation Graph has active assignments/requests with zero circular deadlocks (if deadlocked, break the cycle!).',
+    hint: 'Open IPC Lab -> Deadlock & Banker tab. If a cycle exists (P1 -> P2 -> P3 -> P1), remove the cycle-closing request edge or click "Resolve Cycle".',
+    explanation:
+      'Breaking circular wait (one of the four Coffman conditions) immediately restores progress in the Wait-For Graph.',
+  },
+  {
+    id: 'challenge-page-replacement',
+    title: 'Configure an Locality-Aware Page Replacement Policy',
+    difficulty: 'Intermediate',
+    targetWorkspace: 'memory',
+    objective:
+      'Configure the virtual Memory Manager to use LRU or Clock replacement and perform at least one address translation that results in a TLB Hit.',
+    hint: 'In Memory Management Lab, choose LRU or Clock policy, then translate the exact same Virtual Address (e.g., 4096) twice for PID 1.',
+    explanation:
+      'The first translation caches the VPN->Frame mapping in the TLB; the second translation hits the TLB without walking the page table.',
+  },
+  {
+    id: 'challenge-race-condition',
+    title: 'Identify & Fix a Race Condition',
+    difficulty: 'Systems Engineer',
+    targetWorkspace: 'ipc',
+    objective:
+      'Trigger at least one race condition in the Producer-Consumer sandbox while unsynchronized, then re-enable Mutex synchronization to protect the critical section.',
+    hint: 'In IPC Lab -> Producer-Consumer, toggle Synchronization OFF, click "Simulate Concurrent Step", then turn Synchronization back ON.',
+    explanation:
+      'Without mutual exclusion, interleaved read-modify-write instructions lose updates. Re-enabling locks restores atomic state transitions.',
+  },
+  {
+    id: 'challenge-fs-layout',
+    title: 'Design a Filesystem Layout',
+    difficulty: 'Foundations',
+    targetWorkspace: 'filesystem',
+    objective:
+      'Switch the Virtual Filesystem to Indexed allocation and create a custom directory "/projects" containing at least one file inside it.',
+    hint: 'Use either the Virtual Filesystem Lab or the OS Terminal: run "mkdir /projects" and "write /projects/spec.txt hello", and make sure Allocation Method is Indexed.',
+    explanation:
+      'Indexed allocation stores all data block pointers in a dedicated index block, eliminating external fragmentation while allowing fast random access.',
+  },
+];
+
+export const OS_GLOSSARY: { term: string; category: string; definition: string }[] = [
+  {
+    term: 'Process Control Block (PCB)',
+    category: 'Processes',
+    definition:
+      'Kernel data structure storing a process’s PID, state, saved CPU registers, priority, memory page table pointer, and open file descriptors.',
+  },
+  {
+    term: 'Context Switch',
+    category: 'CPU Scheduling',
+    definition:
+      'Saving the CPU register state of the currently running process into its PCB and loading the saved context of the next scheduled process.',
+  },
+  {
+    term: 'Convoy Effect',
+    category: 'CPU Scheduling',
+    definition:
+      'Performance degradation in FCFS scheduling when short interactive jobs wait behind one long CPU-bound process.',
+  },
+  {
+    term: 'Translation Lookaside Buffer (TLB)',
+    category: 'Memory',
+    definition:
+      'Small, ultra-fast associative hardware cache inside the MMU storing recent virtual-to-physical page frame translations.',
+  },
+  {
+    term: 'Page Fault',
+    category: 'Memory',
+    definition:
+      'Synchronous hardware exception raised when a program accesses a virtual page not currently mapped in physical RAM.',
+  },
+  {
+    term: 'Inode',
+    category: 'Filesystem',
+    definition:
+      'Filesystem metadata structure storing file size, owner, rwx permissions, timestamps, and pointers to allocated disk blocks.',
+  },
+  {
+    term: 'Direct Memory Access (DMA)',
+    category: 'Devices & I/O',
+    definition:
+      'Hardware mechanism allowing peripheral devices to transfer data directly to/from RAM without tying up CPU cycles for every byte.',
+  },
+  {
+    term: 'Banker’s Algorithm',
+    category: 'IPC & Deadlocks',
+    definition:
+      'Deadlock avoidance algorithm that simulates resource grants ahead of time and only approves requests that leave the system in a safe state.',
+  },
+  {
+    term: 'Ring 0 / Ring 3',
+    category: 'Security',
+    definition:
+      'Hardware privilege levels separating unrestricted kernel execution (Ring 0) from isolated user-space applications (Ring 3).',
+  },
+  {
+    term: 'System Call (Syscall)',
+    category: 'Kernel',
+    definition:
+      'Controlled trap interface enabling user-mode programs to request privileged kernel services such as file I/O, process creation, or memory mapping.',
+  },
+];
+
+export const KEYBOARD_SHORTCUTS: { keys: string; action: string }[] = [
+  { keys: 'Ctrl + K / Cmd + K', action: 'Open Command Palette' },
+  { keys: 'Space (when not typing)', action: 'Play / Pause Global Simulation Clock' },
+  { keys: 'Shift + S', action: 'Step Simulation Clock by 1 Tick' },
+  { keys: 'Ctrl + B', action: 'Toggle Left Navigation Sidebar' },
+  { keys: 'Ctrl + I', action: 'Toggle Right Live Inspector' },
+  { keys: 'Esc', action: 'Close Command Palette or Modal Dialog' },
+];
