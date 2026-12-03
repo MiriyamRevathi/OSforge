@@ -1,6 +1,6 @@
 {
-  "name": "SchemaCraft — Database Engineering Studio",
-  "description": "Browser-based interactive database engineering studio, visual ER diagram designer, local SQLite SQL query workbench, query plan visualizer, normalization lab, and transaction/storage simulator.",
+  "name": "OSForge — Operating System Builder",
+  "description": "Interactive browser-based operating system engineering simulator for designing virtual OS architectures, scheduling CPUs, managing memory, exploring filesystems, IPC, syscalls, and hardware I/O locally.",
   "requestFramePermissions": [],
   "majorCapabilities": []
 }
