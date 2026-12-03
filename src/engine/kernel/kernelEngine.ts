@@ -155,3 +155,161 @@ export const KERNEL_COMPONENTS: KernelComponentSpec[] = [
     responsibilities: [
       'Verify UID/GID permissions before VFS and signal operations',
       'Reject privileged Ring 0 operations attempted from User Mode',
+      'Record security audit events for inspection',
+    ],
+    interfaces: ['sec_check_perm()', 'sec_verify_ring()', 'sec_audit_log()'],
+    dependencies: ['process_manager'],
+    critical: false,
+    inUserSpaceForMicrokernel: true,
+    ipcOverheadMs: 0.18,
+  },
+];
+
+export interface ArchitectureComparisonRow {
+  architecture: KernelArchitecture;
+  label: string;
+  kernelSpaceServices: string;
+  userSpaceServices: string;
+  syscallLatencyRelative: string;
+  faultIsolation: string;
+  extensibility: string;
+  examples: string;
+}
+
+export const ARCHITECTURE_COMPARISON: ArchitectureComparisonRow[] = [
+  {
+    architecture: 'monolithic',
+    label: 'Monolithic Kernel',
+    kernelSpaceServices: 'Scheduler, Memory, VFS, Drivers, IPC, Security all in Ring 0',
+    userSpaceServices: 'Applications, Shell, System Libraries',
+    syscallLatencyRelative: 'Lowest (direct function calls inside Ring 0)',
+    faultIsolation: 'Lower — a driver fault can panic the kernel',
+    extensibility: 'Requires kernel rebuild or careful in-kernel hooks',
+    examples: 'Classic UNIX, early Linux, FreeBSD core',
+  },
+  {
+    architecture: 'microkernel',
+    label: 'Microkernel',
+    kernelSpaceServices: 'Minimal IPC, Interrupts, Basic Scheduling, Address Spaces',
+    userSpaceServices: 'VFS Server, Device Drivers, Security Server, Network Stack',
+    syscallLatencyRelative: 'Higher (extra user/kernel IPC message hops)',
+    faultIsolation: 'Highest — crashed driver restarts in user space',
+    extensibility: 'Very High — add or restart OS servers without rebooting',
+    examples: 'seL4, QNX Neutrino, MINIX 3, Mach',
+  },
+  {
+    architecture: 'hybrid',
+    label: 'Hybrid Kernel',
+    kernelSpaceServices: 'Scheduler, Memory, VFS, Core Drivers, Security Manager',
+    userSpaceServices: 'Auxiliary Drivers, Windowing/Subsystems, User Daemons',
+    syscallLatencyRelative: 'Low-Moderate (hot paths stay in Ring 0)',
+    faultIsolation: 'Moderate-High — critical paths protected, user servers isolated',
+    extensibility: 'High — balances performance and modular servers',
+    examples: 'Windows NT, XNU (macOS / Darwin)',
+  },
+  {
+    architecture: 'modular',
+    label: 'Modular Monolithic',
+    kernelSpaceServices: 'Core kernel + dynamically loadable Ring 0 kernel modules',
+    userSpaceServices: 'Applications, Daemons, Shell',
+    syscallLatencyRelative: 'Low (modules execute natively in Ring 0)',
+    faultIsolation: 'Moderate — hot-swappable modules still share Ring 0',
+    extensibility: 'High — load/unload drivers and filesystems at runtime',
+    examples: 'Modern Linux (LKM), NetBSD, Solaris',
+  },
+];
+
+export interface KernelImpactAnalysis {
+  activeCount: number;
+  disabledCount: number;
+  userSpaceServiceCount: number;
+  kernelSpaceServiceCount: number;
+  estimatedSyscallOverheadUs: number;
+  faultIsolationScore: number; // deterministic architectural metric derived from placement
+  degradedCapabilities: string[];
+  brokenDependencies: { component: KernelComponentId; missingDependency: KernelComponentId }[];
+}
+
+export function getComponentPlacement(
+  component: KernelComponentSpec,
+  architecture: KernelArchitecture
+): 'user' | 'kernel' | 'boundary' {
+  if (component.ring === 'boundary') return 'boundary';
+  if (architecture === 'microkernel' && component.inUserSpaceForMicrokernel) {
+    return 'user';
+  }
+  if (architecture === 'hybrid' && component.id === 'device_drivers') {
+    return 'user';
+  }
+  return 'kernel';
+}
+
+export function analyzeKernelConfiguration(
+  architecture: KernelArchitecture,
+  disabled: KernelComponentId[]
+): KernelImpactAnalysis {
+  const disabledSet = new Set(disabled);
+  const brokenDependencies: { component: KernelComponentId; missingDependency: KernelComponentId }[] = [];
+  const degradedCapabilities: string[] = [];
+
+  let userSpaceServiceCount = 0;
+  let kernelSpaceServiceCount = 0;
+  let overheadUs = 1.2;
+
+  for (const comp of KERNEL_COMPONENTS) {
+    const isDisabled = disabledSet.has(comp.id);
+    const placement = getComponentPlacement(comp, architecture);
+
+    if (!isDisabled) {
+      if (placement === 'user') {
+        userSpaceServiceCount++;
+        overheadUs += comp.ipcOverheadMs * 10;
+      } else if (placement === 'kernel') {
+        kernelSpaceServiceCount++;
+        overheadUs += comp.ipcOverheadMs * 2.5;
+      } else {
+        overheadUs += comp.ipcOverheadMs * 3;
+      }
+
+      for (const dep of comp.dependencies) {
+        if (disabledSet.has(dep)) {
+          brokenDependencies.push({ component: comp.id, missingDependency: dep });
+        }
+      }
+    } else {
+      if (comp.id === 'vfs') {
+        degradedCapabilities.push('File operations (open, read, write, ls) are unavailable while VFS is disabled.');
+      } else if (comp.id === 'device_drivers') {
+        degradedCapabilities.push('Hardware I/O and DMA transfers halt without Device Drivers.');
+      } else if (comp.id === 'ipc_subsystem') {
+        degradedCapabilities.push('Pipes, shared memory, semaphores, and signals cannot be created.');
+      } else if (comp.id === 'security_subsystem') {
+        degradedCapabilities.push('Permission enforcement and Ring 0/3 checks are bypassed in simulation.');
+      } else {
+        degradedCapabilities.push(`${comp.name} is critical — disabling it halts normal kernel execution.`);
+      }
+    }
+  }
+
+  const baseIsolation =
+    architecture === 'microkernel'
+      ? 92
+      : architecture === 'hybrid'
+        ? 76
+        : architecture === 'modular'
+          ? 64
+          : 55;
+  const securityPenalty = disabledSet.has('security_subsystem') ? 25 : 0;
+  const brokenPenalty = Math.min(30, brokenDependencies.length * 8);
+
+  return {
+    activeCount: KERNEL_COMPONENTS.length - disabledSet.size,
+    disabledCount: disabledSet.size,
+    userSpaceServiceCount,
+    kernelSpaceServiceCount,
+    estimatedSyscallOverheadUs: Number(overheadUs.toFixed(2)),
+    faultIsolationScore: Math.max(10, baseIsolation - securityPenalty - brokenPenalty),
+    degradedCapabilities,
+    brokenDependencies,
+  };
+}
