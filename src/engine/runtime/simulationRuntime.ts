@@ -209,3 +209,214 @@ export function createInitialSimulationState(project: OSProject): SimulationStat
 
   const initialState: SimulationState = {
     tick: 0,
+    running: false,
+    nextPid: processes.length + 1,
+    processes,
+    processHistory: [
+      {
+        id: 'ph-init-0',
+        tick: 0,
+        pid: 1,
+        processName: 'init',
+        fromState: null,
+        toState: 'Ready',
+        reason: 'Virtual kernel booted and queued initial processes.',
+      },
+    ],
+    memory,
+    vfs,
+    ipc,
+    devices,
+    interrupts: [],
+    syscalls: [],
+    security,
+    events: [
+      {
+        id: 'ev-boot-0',
+        tick: 0,
+        type: 'PROCESS_STATE',
+        pid: 1,
+        message: `Virtual OS "${project.name}" initialized (${cfg.kernelArchitecture}, ${cfg.cpuCores} core(s), ${totalFrames} RAM frames).`,
+      },
+    ],
+    metricsHistory: [],
+    totalContextSwitches: 0,
+    totalIoOperations: 0,
+    currentWorkingDir: '/home/engineer',
+  };
+
+  initialState.metricsHistory = [computeMetricsSample(initialState, cfg)];
+  return initialState;
+}
+
+export function stepSimulationTick(
+  sim: SimulationState,
+  project: OSProject
+): SimulationState {
+  const nextTick = sim.tick + 1;
+  const cfg = project.config;
+  const cores = Math.max(1, cfg.cpuCores);
+  const disabledSet = new Set(project.disabledKernelComponents);
+
+  let processes = sim.processes.map((p) => ({ ...p, registers: { ...p.registers } }));
+  const processHistory = [...sim.processHistory];
+  const events: SimulationEvent[] = [...sim.events];
+  let memory = sim.memory;
+  let contextSwitches = sim.totalContextSwitches;
+  let ioOps = sim.totalIoOperations;
+
+  // 1. Admit New processes whose arrivalTime <= nextTick
+  for (let i = 0; i < processes.length; i++) {
+    const p = processes[i];
+    if (p.state === 'New' && p.arrivalTime <= nextTick) {
+      const tr = transitionProcessState(p, 'Ready', nextTick, 'Admitted to Ready queue');
+      processes[i] = tr.process;
+      if (tr.event) processHistory.unshift(tr.event);
+      events.unshift({
+        id: `ev-${nextTick}-admit-${p.pid}`,
+        tick: nextTick,
+        type: 'PROCESS_STATE',
+        pid: p.pid,
+        message: `PID ${p.pid} (${p.name}) admitted to Ready queue.`,
+      });
+    }
+  }
+
+  // 2. Advance Waiting processes (I/O completion)
+  for (let i = 0; i < processes.length; i++) {
+    const p = processes[i];
+    if (p.state === 'Waiting') {
+      if (p.ioRemaining <= 1) {
+        const updated = { ...p, ioRemaining: 0 };
+        const tr = transitionProcessState(updated, 'Ready', nextTick, 'I/O burst completed');
+        processes[i] = tr.process;
+        if (tr.event) processHistory.unshift(tr.event);
+        ioOps++;
+      } else {
+        processes[i] = { ...p, ioRemaining: p.ioRemaining - 1 };
+      }
+    }
+  }
+
+  // 3. Advance currently Running processes
+  if (!disabledSet.has('cpu_scheduler')) {
+    for (let i = 0; i < processes.length; i++) {
+      const p = processes[i];
+      if (p.state === 'Running') {
+        const nextRem = Math.max(0, p.remainingBurst - 1);
+        const updated = {
+          ...p,
+          remainingBurst: nextRem,
+          registers: {
+            ...p.registers,
+            pc: p.registers.pc + 4,
+            acc: p.registers.acc + 1,
+          },
+        };
+
+        if (nextRem === 0) {
+          const tr = transitionProcessState(updated, 'Terminated', nextTick, 'CPU burst completed');
+          processes[i] = tr.process;
+          if (tr.event) processHistory.unshift(tr.event);
+          memory = deallocateProcessMemory(memory, p.pid);
+          events.unshift({
+            id: `ev-${nextTick}-term-${p.pid}`,
+            tick: nextTick,
+            type: 'PROCESS_STATE',
+            pid: p.pid,
+            message: `PID ${p.pid} (${p.name}) completed execution and released memory frames.`,
+          });
+        } else if (p.ioBurst > 0 && p.ioRemaining > 0 && nextRem === Math.floor(p.cpuBurst / 2)) {
+          const tr = transitionProcessState(updated, 'Waiting', nextTick, 'Blocked for virtual I/O burst');
+          processes[i] = tr.process;
+          if (tr.event) processHistory.unshift(tr.event);
+          contextSwitches++;
+        } else if (
+          (cfg.defaultScheduler === 'rr' || cfg.defaultScheduler === 'mlfq' || cfg.defaultScheduler === 'mlq') &&
+          nextTick % Math.max(1, cfg.timeQuantum) === 0
+        ) {
+          const tr = transitionProcessState(updated, 'Ready', nextTick, 'Time quantum expired (preempted)');
+          processes[i] = tr.process;
+          if (tr.event) processHistory.unshift(tr.event);
+          contextSwitches++;
+        } else {
+          processes[i] = updated;
+        }
+      }
+    }
+
+    // 4. Dispatch Ready processes onto free CPU cores according to project scheduler policy
+    const busyCores = new Set(
+      processes.filter((p) => p.state === 'Running' && p.coreId !== null).map((p) => p.coreId as number)
+    );
+
+    const readyCandidates = processes
+      .filter((p) => p.state === 'Ready')
+      .sort((a, b) => {
+        if (cfg.defaultScheduler === 'sjf' || cfg.defaultScheduler === 'srtf') {
+          return a.remainingBurst - b.remainingBurst || a.arrivalTime - b.arrivalTime || a.pid - b.pid;
+        }
+        if (cfg.defaultScheduler === 'priority_np' || cfg.defaultScheduler === 'priority_p') {
+          return a.priority - b.priority || a.arrivalTime - b.arrivalTime || a.pid - b.pid;
+        }
+        return a.arrivalTime - b.arrivalTime || a.pid - b.pid;
+      });
+
+    for (let core = 0; core < cores; core++) {
+      if (busyCores.has(core)) continue;
+      const nextProc = readyCandidates.shift();
+      if (!nextProc) break;
+      const idx = processes.findIndex((p) => p.pid === nextProc.pid);
+      if (idx !== -1) {
+        const withCore = { ...processes[idx], coreId: core };
+        const tr = transitionProcessState(
+          withCore,
+          'Running',
+          nextTick,
+          `Dispatched onto Core #${core} (${cfg.defaultScheduler.toUpperCase()})`
+        );
+        processes[idx] = { ...tr.process, coreId: core };
+        if (tr.event) processHistory.unshift(tr.event);
+        contextSwitches++;
+        events.unshift({
+          id: `ev-${nextTick}-disp-${nextProc.pid}`,
+          tick: nextTick,
+          type: 'CONTEXT_SWITCH',
+          fromPid: null,
+          toPid: nextProc.pid,
+          message: `Dispatched PID ${nextProc.pid} (${nextProc.name}) onto CPU Core #${core}.`,
+        });
+      }
+    }
+  }
+
+  // Increment waiting ticks for remaining Ready processes
+  for (let i = 0; i < processes.length; i++) {
+    if (processes[i].state === 'Ready') {
+      processes[i] = { ...processes[i], waitingTicks: processes[i].waitingTicks + 1 };
+    }
+  }
+
+  // Reset transient device irq_pending status after tick acknowledgement
+  const devices = sim.devices.map((d) =>
+    d.status === 'irq_pending' || d.status === 'busy'
+      ? { ...d, status: 'idle' as const, dmaActive: false }
+      : d
+  );
+
+  const nextState: SimulationState = {
+    ...sim,
+    tick: nextTick,
+    processes,
+    processHistory: processHistory.slice(0, 120),
+    memory,
+    devices,
+    events: events.slice(0, 120),
+    totalContextSwitches: contextSwitches,
+    totalIoOperations: ioOps,
+  };
+
+  const sample = computeMetricsSample(nextState, cfg);
+  nextState.metricsHistory = [...sim.metricsHistory, sample].slice(-60);
+  return nextState;
+}
