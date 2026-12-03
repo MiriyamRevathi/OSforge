@@ -220,3 +220,225 @@ export function createInitialVfsState(
       content: 'NAME="OSForge Virtual Kernel"\nVERSION="1.0-sim"\nMODE="Virtual Educational Simulation"\n',
       owner: 'root',
     },
+    {
+      path: '/etc/fstab',
+      content: '/dev/vdisk0   /        osfs   defaults  0 1\nprocfs        /proc    proc   ro        0 0\n',
+      owner: 'root',
+    },
+    {
+      path: '/etc/shadow',
+      content: 'root:*:locked-sim-only\nengineer:*:local-user\nstudent:*:local-user\n',
+      owner: 'root',
+    },
+    {
+      path: '/home/engineer/readme.txt',
+      content:
+        'Welcome to OSForge Virtual Filesystem.\nUse the Terminal or VFS Lab to inspect inodes, permissions, and disk block allocation.\n',
+      owner: 'engineer',
+    },
+    {
+      path: '/home/engineer/scheduler_notes.md',
+      content:
+        '# Scheduling Notes\nSRTF minimizes average waiting time but risks starvation.\nMLFQ balances interactive responsiveness with batch throughput.\n',
+      owner: 'engineer',
+    },
+    {
+      path: '/var/log/kernel.log',
+      content: '[tick 0] Virtual MMU initialized.\n[tick 0] VFS mounted at /.\n[tick 0] Init process PID 1 ready.\n',
+      owner: 'root',
+    },
+  ];
+
+  for (const f of seedFiles) {
+    const res = vfsCreateNode(state, f.path, 'file', f.owner, f.content);
+    state = res.state;
+  }
+
+  // Restrict /etc/shadow permissions to root read-only for security lab
+  const shadow = resolvePath(state, '/etc/shadow');
+  if (shadow) {
+    state = {
+      ...state,
+      nodes: {
+        ...state.nodes,
+        [shadow.inode]: {
+          ...shadow,
+          permissions: {
+            owner: { read: true, write: true, execute: false },
+            group: { read: false, write: false, execute: false },
+            other: { read: false, write: false, execute: false },
+          },
+        },
+      },
+    };
+  }
+
+  return state;
+}
+
+export function vfsCreateNode(
+  state: VfsState,
+  fullPath: string,
+  type: 'file' | 'directory',
+  owner = 'engineer',
+  content = ''
+): { state: VfsState; node?: VfsNode; error?: string } {
+  const normalized = normalizePath('/', fullPath);
+  if (normalized === '/') {
+    return { state, error: 'Root directory already exists.' };
+  }
+  const parts = normalized.split('/').filter(Boolean);
+  const name = parts[parts.length - 1];
+  const parentPath = '/' + parts.slice(0, -1).join('/');
+  const parent = resolvePath(state, parentPath);
+
+  if (!parent || parent.type !== 'directory') {
+    return { state, error: `Parent directory "${parentPath}" does not exist.` };
+  }
+
+  const existing = parent.children.find((id) => state.nodes[id]?.name === name);
+  if (existing !== undefined) {
+    return { state, error: `"${normalized}" already exists.` };
+  }
+
+  const inode = state.nextInode;
+  const sizeBytes = type === 'file' ? Math.max(content.length, 64) : 0;
+  let blocks = state.blocks;
+  let allocated: number[] = [];
+  let indexBlock: number | null = null;
+
+  if (type === 'file') {
+    const needed = Math.max(1, Math.ceil(sizeBytes / state.blockSizeBytes));
+    const alloc = allocateBlocks(blocks, state.allocationMethod, inode, name, needed);
+    if (alloc.error) {
+      return { state, error: alloc.error };
+    }
+    blocks = alloc.blocks;
+    allocated = alloc.allocated;
+    indexBlock = alloc.indexBlock;
+  }
+
+  const now = Date.now();
+  const node: VfsNode = {
+    inode,
+    name,
+    type,
+    parentInode: parent.inode,
+    children: [],
+    content: type === 'file' ? content : '',
+    sizeBytes,
+    owner,
+    group: owner === 'root' ? 'root' : 'users',
+    permissions: defaultPermissions(type === 'directory'),
+    createdAt: now,
+    modifiedAt: now,
+    blocks: allocated,
+    indexBlock,
+  };
+
+  return {
+    state: {
+      ...state,
+      nextInode: inode + 1,
+      blocks,
+      nodes: {
+        ...state.nodes,
+        [parent.inode]: {
+          ...parent,
+          children: [...parent.children, inode],
+          modifiedAt: now,
+        },
+        [inode]: node,
+      },
+    },
+    node,
+  };
+}
+
+export function vfsWriteFile(
+  state: VfsState,
+  fullPath: string,
+  content: string,
+  append = false
+): { state: VfsState; node?: VfsNode; error?: string } {
+  const target = resolvePath(state, fullPath);
+  if (!target) {
+    return vfsCreateNode(state, fullPath, 'file', 'engineer', content);
+  }
+  if (target.type !== 'file') {
+    return { state, error: `"${fullPath}" is a directory.` };
+  }
+
+  const nextContent = append ? target.content + content : content;
+  const sizeBytes = Math.max(nextContent.length, 64);
+  const needed = Math.max(1, Math.ceil(sizeBytes / state.blockSizeBytes));
+
+  const freed = freeNodeBlocks(state.blocks, target.inode);
+  const alloc = allocateBlocks(freed, state.allocationMethod, target.inode, target.name, needed);
+  if (alloc.error) {
+    return { state, error: alloc.error };
+  }
+
+  const updated: VfsNode = {
+    ...target,
+    content: nextContent,
+    sizeBytes,
+    blocks: alloc.allocated,
+    indexBlock: alloc.indexBlock,
+    modifiedAt: Date.now(),
+  };
+
+  return {
+    state: {
+      ...state,
+      blocks: alloc.blocks,
+      nodes: {
+        ...state.nodes,
+        [target.inode]: updated,
+      },
+    },
+    node: updated,
+  };
+}
+
+export function vfsDeleteNode(
+  state: VfsState,
+  fullPath: string
+): { state: VfsState; error?: string } {
+  const target = resolvePath(state, fullPath);
+  if (!target) {
+    return { state, error: `Path "${fullPath}" not found.` };
+  }
+  if (target.inode === state.rootInode) {
+    return { state, error: 'Cannot delete root directory "/".' };
+  }
+
+  const toDelete = new Set<number>();
+  const collect = (id: number) => {
+    toDelete.add(id);
+    const n = state.nodes[id];
+    if (n && n.type === 'directory') {
+      for (const childId of n.children) collect(childId);
+    }
+  };
+  collect(target.inode);
+
+  let blocks = state.blocks;
+  for (const id of toDelete) {
+    blocks = freeNodeBlocks(blocks, id);
+  }
+
+  const nextNodes: Record<number, VfsNode> = {};
+  for (const [k, v] of Object.entries(state.nodes)) {
+    const id = Number(k);
+    if (toDelete.has(id)) continue;
+    if (id === target.parentInode) {
+      nextNodes[id] = {
+        ...v,
+        children: v.children.filter((c) => c !== target.inode),
+        modifiedAt: Date.now(),
+      };
+    } else {
+      nextNodes[id] = v;
+    }
+  }
