@@ -95,3 +95,101 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
             <span className="font-display font-bold text-[15px] tracking-tight text-[#1F1612] dark:text-[#FFF7ED] whitespace-nowrap">
               OSForge
             </span>
+          </button>
+        )}
+        {isMobile ? (
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            aria-label="Close navigation"
+            className="p-2 rounded-lg text-[#5C473C] dark:text-[#E7D2C3] hover:bg-[#FFEDD5] dark:hover:bg-[#2E241F]"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            title={collapsed ? 'Expand sidebar (Ctrl+B)' : 'Collapse sidebar (Ctrl+B)'}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            className="p-1.5 rounded-lg text-[#5C473C] dark:text-[#E7D2C3] hover:bg-[#FFEDD5] dark:hover:bg-[#2E241F] transition-colors mx-auto"
+          >
+            {collapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+          </button>
+        )}
+      </div>
+
+      {/* Navigation groups */}
+      <nav aria-label="Primary workspaces" className="flex-1 overflow-y-auto py-3 px-2.5 space-y-5">
+        {GROUPS.map((group) => {
+          const items = NAV_ITEMS.filter((i) => i.group === group);
+          return (
+            <div key={group} className="space-y-0.5">
+              {(!collapsed || isMobile) && (
+                <div className="px-2.5 pb-1 text-[11px] font-medium text-[#856B5E] dark:text-[#B89D8B] tracking-normal">
+                  {group}
+                </div>
+              )}
+              {items.map((item) => {
+                const Icon = item.icon;
+                const active = activeWorkspace === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelect(item.id)}
+                    title={collapsed && !isMobile ? item.label : undefined}
+                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-[#FFEDD5] dark:bg-rose-950/70 text-orange-900 dark:text-orange-200'
+                        : 'text-[#5C473C] dark:text-[#E7D2C3] hover:bg-[#FFF8F0] dark:hover:bg-[#2E241F] hover:text-[#1F1612] dark:hover:text-white'
+                    }`}
+                  >
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        active ? 'text-rose-600 dark:text-orange-300' : 'text-[#856B5E] dark:text-[#B89D8B]'
+                      }`}
+                    />
+                    {(!collapsed || isMobile) && <span className="truncate">{item.label}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })}
+      </nav>
+
+      {/* Subtle footer note clarifying virtual local simulation */}
+      {(!collapsed || isMobile) && (
+        <div className="px-4 py-3 border-t border-[#F2DFCE] dark:border-[#3D302A] text-[11px] text-[#856B5E] dark:text-[#B89D8B]">
+          Local virtual OS lab · Browser IndexedDB
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <>
+      {/* Desktop collapsible sidebar */}
+      <aside
+        className={`hidden lg:block shrink-0 transition-[width] duration-150 ${
+          collapsed ? 'w-[60px]' : 'w-[244px]'
+        }`}
+      >
+        {navContent(false)}
+      </aside>
+
+      {/* Mobile slide-over drawer */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-orange-950/35 backdrop-blur-[1px]"
+            onClick={onCloseMobile}
+            aria-hidden="true"
+          />
+          <div className="relative z-10 w-[264px] max-w-[85vw] h-full">{navContent(true)}</div>
+        </div>
+      )}
+    </>
+  );
+};
