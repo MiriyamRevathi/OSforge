@@ -158,3 +158,164 @@ export async function dbGetPreferences(): Promise<UserPreferences> {
   try {
     const rec = await runTx<{ key: string; value: UserPreferences } | undefined>(
       'meta',
+      'readonly',
+      (s) => s.get('preferences')
+    );
+    if (!rec?.value) return DEFAULT_PREFERENCES;
+    const rawTheme = rec.value.theme as string;
+    const migratedTheme: UserPreferences['theme'] =
+      rawTheme === 'dark' || rawTheme === 'high-contrast' ? rawTheme : 'vibrant';
+    return { ...DEFAULT_PREFERENCES, ...rec.value, theme: migratedTheme };
+  } catch {
+    return DEFAULT_PREFERENCES;
+  }
+}
+
+export async function dbSavePreferences(prefs: UserPreferences): Promise<void> {
+  await runTx('meta', 'readwrite', (s) => s.put({ key: 'preferences', value: prefs }));
+}
+
+export async function dbClearAllData(): Promise<void> {
+  const db = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(['projects', 'experiments', 'snapshots', 'meta'], 'readwrite');
+    tx.objectStore('projects').clear();
+    tx.objectStore('experiments').clear();
+    tx.objectStore('snapshots').clear();
+    tx.objectStore('meta').clear();
+    tx.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error ?? new Error('Failed to reset IndexedDB data.'));
+    };
+  });
+}
+
+// --- Validation & Portable JSON Import/Export ---
+
+export function validateProjectObject(candidate: unknown): { valid: boolean; project?: OSProject; error?: string } {
+  if (!candidate || typeof candidate !== 'object') {
+    return { valid: false, error: 'Project must be a JSON object.' };
+  }
+  const obj = candidate as Record<string, unknown>;
+  if (typeof obj.name !== 'string' || !obj.name.trim()) {
+    return { valid: false, error: 'Project is missing a valid "name" string.' };
+  }
+  if (!obj.config || typeof obj.config !== 'object') {
+    return { valid: false, error: 'Project is missing a "config" object.' };
+  }
+  const cfg = obj.config as Record<string, unknown>;
+  const validKernels = ['monolithic', 'microkernel', 'hybrid', 'modular'];
+  const validCpus = ['x86', 'arm', 'riscv', 'generic'];
+  if (!validKernels.includes(String(cfg.kernelArchitecture))) {
+    return { valid: false, error: `Invalid kernelArchitecture: ${String(cfg.kernelArchitecture)}` };
+  }
+  if (!validCpus.includes(String(cfg.cpuArchitecture))) {
+    return { valid: false, error: `Invalid cpuArchitecture: ${String(cfg.cpuArchitecture)}` };
+  }
+
+  const now = Date.now();
+  const baseTemplate = PROJECT_TEMPLATES[0].config;
+  const project: OSProject = {
+    id: typeof obj.id === 'string' && obj.id.trim() ? obj.id : `proj-import-${now}`,
+    name: obj.name.trim(),
+    description: typeof obj.description === 'string' ? obj.description : 'Imported OSForge configuration',
+    createdAt: typeof obj.createdAt === 'number' ? obj.createdAt : now,
+    updatedAt: now,
+    templateId: typeof obj.templateId === 'string' ? obj.templateId : undefined,
+    disabledKernelComponents: Array.isArray(obj.disabledKernelComponents)
+      ? (obj.disabledKernelComponents as OSProject['disabledKernelComponents'])
+      : [],
+    config: {
+      ...baseTemplate,
+      ...(cfg as Partial<OSProject['config']>),
+      devices: Array.isArray(cfg.devices)
+        ? (cfg.devices as OSProject['config']['devices'])
+        : DEFAULT_DEVICES.map((d) => ({ ...d })),
+    },
+  };
+
+  return { valid: true, project };
+}
+
+export function serializeExportBundle(data: {
+  projects: OSProject[];
+  experiments: SavedExperiment[];
+  snapshots: SimulationSnapshot[];
+  learningProgress: LearningProgress;
+  preferences: UserPreferences;
+}): string {
+  const bundle: OSForgeExportBundle = {
+    schemaVersion: 1,
+    exportedAt: Date.now(),
+    application: 'OSForge',
+    ...data,
+  };
+  return JSON.stringify(bundle, null, 2);
+}
+
+export function parseImportJson(rawJson: string): {
+  valid: boolean;
+  projects: OSProject[];
+  experiments?: SavedExperiment[];
+  learningProgress?: LearningProgress;
+  error?: string;
+} {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    return { valid: false, projects: [], error: 'Invalid JSON syntax. Please check the file contents.' };
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    return { valid: false, projects: [], error: 'Imported JSON must be an object.' };
+  }
+
+  const record = parsed as Record<string, unknown>;
+
+  // Full OSForge workspace backup bundle
+  if (record.application === 'OSForge' && Array.isArray(record.projects)) {
+    const validProjects: OSProject[] = [];
+    for (const item of record.projects) {
+      const check = validateProjectObject(item);
+      if (check.valid && check.project) {
+        validProjects.push(check.project);
+      }
+    }
+    if (validProjects.length === 0) {
+      return { valid: false, projects: [], error: 'Export bundle contained no valid OSForge projects.' };
+    }
+    return {
+      valid: true,
+      projects: validProjects,
+      experiments: Array.isArray(record.experiments) ? (record.experiments as SavedExperiment[]) : undefined,
+      learningProgress:
+        record.learningProgress && typeof record.learningProgress === 'object'
+          ? (record.learningProgress as LearningProgress)
+          : undefined,
+    };
+  }
+
+  // Single project JSON import
+  const single = validateProjectObject(record);
+  if (single.valid && single.project) {
+    return { valid: true, projects: [single.project] };
+  }
+
+  return {
+    valid: false,
+    projects: [],
+    error: single.error ?? 'Unrecognized OSForge project or backup schema.',
+  };
+}
+
+export function getSeedProjects(): OSProject[] {
+  return [
+    createProjectFromTemplate(PROJECT_TEMPLATES[0]),
+    createProjectFromTemplate(PROJECT_TEMPLATES[1]),
+  ];
+}
