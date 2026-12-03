@@ -358,3 +358,183 @@ export function detectDeadlockFromEdges(edges: ResourceGraphEdge[]): DeadlockDet
     if (e.kind === 'request') {
       const owner = resourceOwner.get(e.to);
       if (owner && owner !== e.from) {
+        waitForEdges.push({ from: e.from, to: owner, resource: e.to });
+        const list = adj.get(e.from) ?? [];
+        if (!list.includes(owner)) list.push(owner);
+        adj.set(e.from, list);
+      }
+    }
+  }
+
+  // DFS cycle detection on Wait-For Graph
+  const visited = new Set<string>();
+  const inStack = new Set<string>();
+  const path: string[] = [];
+  let cycleNodes: string[] = [];
+
+  const dfs = (node: string): boolean => {
+    visited.add(node);
+    inStack.add(node);
+    path.push(node);
+
+    for (const next of adj.get(node) ?? []) {
+      if (!visited.has(next)) {
+        if (dfs(next)) return true;
+      } else if (inStack.has(next)) {
+        const idx = path.indexOf(next);
+        cycleNodes = path.slice(idx);
+        return true;
+      }
+    }
+
+    path.pop();
+    inStack.delete(node);
+    return false;
+  };
+
+  for (const node of adj.keys()) {
+    if (!visited.has(node)) {
+      if (dfs(node)) break;
+    }
+  }
+
+  if (cycleNodes.length > 0) {
+    return {
+      hasDeadlock: true,
+      cycleNodes,
+      waitForEdges,
+      explanation: `Circular wait detected in Wait-For Graph: ${[...cycleNodes, cycleNodes[0]].join(' -> ')}. Preempt a resource or terminate one process in the cycle to recover.`,
+    };
+  }
+
+  return {
+    hasDeadlock: false,
+    cycleNodes: [],
+    waitForEdges,
+    explanation: 'No circular wait detected. All processes can eventually acquire their requested resources.',
+  };
+}
+
+export const DEFAULT_BANKERS_INPUT: BankersInput = {
+  processes: ['P0', 'P1', 'P2', 'P3', 'P4'],
+  resources: ['R0 (CPU)', 'R1 (RAM)', 'R2 (Disk)'],
+  available: [3, 3, 2],
+  max: [
+    [7, 5, 3],
+    [3, 2, 2],
+    [9, 0, 2],
+    [2, 2, 2],
+    [4, 3, 3],
+  ],
+  allocation: [
+    [0, 1, 0],
+    [2, 0, 0],
+    [3, 0, 2],
+    [2, 1, 1],
+    [0, 0, 2],
+  ],
+};
+
+export function runBankersAlgorithm(input: BankersInput): BankersResult {
+  const n = input.processes.length;
+  const m = input.resources.length;
+
+  const need: number[][] = Array.from({ length: n }, (_, i) =>
+    Array.from({ length: m }, (_, j) => Math.max(0, input.max[i][j] - input.allocation[i][j]))
+  );
+
+  const work = [...input.available];
+  const finish = Array(n).fill(false);
+  const safeSequence: string[] = [];
+  const steps: BankersStep[] = [];
+
+  let progress = true;
+  while (progress) {
+    progress = false;
+    for (let i = 0; i < n; i++) {
+      if (finish[i]) continue;
+      const canRun = need[i].every((val, j) => val <= work[j]);
+      if (canRun) {
+        const workBefore = [...work];
+        for (let j = 0; j < m; j++) {
+          work[j] += input.allocation[i][j];
+        }
+        finish[i] = true;
+        safeSequence.push(input.processes[i]);
+        steps.push({
+          step: steps.length + 1,
+          process: input.processes[i],
+          need: [...need[i]],
+          workBefore,
+          workAfter: [...work],
+        });
+        progress = true;
+      }
+    }
+  }
+
+  const isSafe = finish.every(Boolean);
+  return {
+    isSafe,
+    safeSequence,
+    need,
+    steps,
+    explanation: isSafe
+      ? `System is in a SAFE state. Valid completion sequence: ${safeSequence.join(' -> ')}.`
+      : `System is in an UNSAFE state. Only ${safeSequence.length}/${n} processes can finish safely; remaining processes risk deadlock.`,
+  };
+}
+
+export function evaluateBankersRequest(
+  input: BankersInput,
+  processIndex: number,
+  request: number[]
+): { granted: boolean; reason: string; result?: BankersResult; nextInput?: BankersInput } {
+  const m = input.resources.length;
+  if (processIndex < 0 || processIndex >= input.processes.length) {
+    return { granted: false, reason: 'Invalid process index.' };
+  }
+  const needRow = input.max[processIndex].map((maxVal, j) => maxVal - input.allocation[processIndex][j]);
+  for (let j = 0; j < m; j++) {
+    if (request[j] < 0) {
+      return { granted: false, reason: 'Request values must be non-negative.' };
+    }
+    if (request[j] > needRow[j]) {
+      return {
+        granted: false,
+        reason: `Request exceeds declared maximum need for ${input.processes[processIndex]} on ${input.resources[j]}.`,
+      };
+    }
+    if (request[j] > input.available[j]) {
+      return {
+        granted: false,
+        reason: `Insufficient available units of ${input.resources[j]} (requested ${request[j]}, available ${input.available[j]}). Process must wait.`,
+      };
+    }
+  }
+
+  const nextInput: BankersInput = {
+    ...input,
+    available: input.available.map((a, j) => a - request[j]),
+    allocation: input.allocation.map((row, i) =>
+      i === processIndex ? row.map((v, j) => v + request[j]) : [...row]
+    ),
+    max: input.max.map((row) => [...row]),
+  };
+
+  const safety = runBankersAlgorithm(nextInput);
+  if (!safety.isSafe) {
+    return {
+      granted: false,
+      reason: `Request DENIED: granting [${request.join(', ')}] would transition the system into an UNSAFE state.`,
+      result: safety,
+    };
+  }
+
+  return {
+    granted: true,
+    reason: `Request GRANTED: system remains SAFE (${safety.safeSequence.join(' -> ')}).`,
+    result: safety,
+    nextInput,
+  };
+}
