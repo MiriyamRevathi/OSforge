@@ -1,3 +1,4 @@
+# OSForge workspace ignore rules
 node_modules/
 build/
 dist/
