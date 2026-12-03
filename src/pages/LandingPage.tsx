@@ -559,3 +559,284 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       <span>Virtual Address</span>
                       <span className="font-semibold text-[#1F1612] dark:text-[#FFF7ED]">0x004A_102C</span>
                     </div>
+                    <div className="flex justify-between">
+                      <span>TLB Lookup</span>
+                      <span className="font-semibold text-emerald-700 dark:text-emerald-400">Hit · Frame #0x14</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Physical Address</span>
+                      <span className="font-semibold text-orange-700 dark:text-orange-400">0x0014_102C</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-6 pt-4 border-t border-[#F2DFCE] dark:border-[#3D302A]">
+                  <button
+                    type="button"
+                    onClick={() => onEnterApp('memory')}
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-orange-700 dark:text-orange-400 hover:underline underline-offset-4 whitespace-nowrap"
+                  >
+                    <span>Open Memory Management Lab</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Asymmetric Row 2: Card 4 (7 cols) — VFS, Deadlocks & Safe Shell */}
+              <div className="lg:col-span-7 rounded-2xl border border-[#F2DFCE] dark:border-[#3D302A] bg-[#FFFBF5] dark:bg-[#221B18] p-7 flex flex-col justify-between">
+                <div>
+                  <div className="text-xs font-medium text-[#856B5E] dark:text-[#B89D8B]">
+                    04. Storage, Concurrency & Virtual Shell
+                  </div>
+                  <h3 className="mt-1.5 font-display text-xl font-bold text-[#1F1612] dark:text-[#FFF7ED]">
+                    Inspect disk block fragmentation, deadlock cycles, and live syscalls
+                  </h3>
+                  <p className="mt-2 text-sm text-[#5C473C] dark:text-[#E7D2C3] leading-relaxed max-w-[62ch]">
+                    Mount a hierarchical virtual filesystem with UNIX-style permissions, watch disk
+                    heads sweep tracks under C-SCAN and LOOK, detect resource-allocation deadlocks,
+                    and run shell commands directly inside the simulator.
+                  </p>
+
+                  <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-5 pt-5 border-t border-[#F2DFCE] dark:border-[#3D302A]">
+                    <div>
+                      <HardDrive className="w-4 h-4 text-orange-600 mb-2" />
+                      <div className="text-sm font-semibold text-[#1F1612] dark:text-[#FFF7ED]">
+                        Block Allocation
+                      </div>
+                      <p className="mt-1 text-xs text-[#5C473C] dark:text-[#E7D2C3] leading-relaxed">
+                        Contiguous, linked, and indexed inode mapping with visual sector maps.
+                      </p>
+                    </div>
+                    <div>
+                      <Network className="w-4 h-4 text-rose-600 mb-2" />
+                      <div className="text-sm font-semibold text-[#1F1612] dark:text-[#FFF7ED]">
+                        Banker’s Safety
+                      </div>
+                      <p className="mt-1 text-xs text-[#5C473C] dark:text-[#E7D2C3] leading-relaxed">
+                        Interactive safe-sequence verifier and live Resource Allocation Graph.
+                      </p>
+                    </div>
+                    <div>
+                      <TerminalSquare className="w-4 h-4 text-amber-600 mb-2" />
+                      <div className="text-sm font-semibold text-[#1F1612] dark:text-[#FFF7ED]">
+                        Syscall Pipeline
+                      </div>
+                      <p className="mt-1 text-xs text-[#5C473C] dark:text-[#E7D2C3] leading-relaxed">
+                        Step through fork, exec, open, read, write, and kill trap frames.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-6 pt-4 border-t border-[#F2DFCE] dark:border-[#3D302A] flex flex-wrap items-center gap-6">
+                  <button
+                    type="button"
+                    onClick={() => onEnterApp('filesystem')}
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-orange-700 dark:text-orange-400 hover:underline underline-offset-4 whitespace-nowrap"
+                  >
+                    <span>Explore Virtual Filesystem</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onEnterApp('terminal')}
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#5C473C] dark:text-[#E7D2C3] hover:text-[#1F1612] dark:hover:text-white hover:underline underline-offset-4 whitespace-nowrap"
+                  >
+                    <span>Launch OS Terminal</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Section 3: Architecture Comparison Table */}
+        <section id="architecture" className="max-w-[1200px] mx-auto px-6 py-20">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
+            <div className="max-w-2xl">
+              <div className="text-xs font-medium text-orange-700 dark:text-orange-400 mb-2">
+                Architectural Rigor
+              </div>
+              <h2
+                className="font-display text-3xl font-bold tracking-tight text-[#1F1612] dark:text-[#FFF7ED]"
+                style={{ textWrap: 'balance' }}
+              >
+                Compare four kernel designs inside the same hardware sandbox.
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => onEnterApp('designer')}
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-orange-700 dark:text-orange-400 hover:underline underline-offset-4 whitespace-nowrap shrink-0"
+            >
+              <span>Configure a custom OS project</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="overflow-x-auto rounded-2xl border border-[#F2DFCE] dark:border-[#3D302A] bg-white dark:bg-[#221B18]">
+            <table className="w-full text-left border-collapse min-w-[680px]">
+              <thead>
+                <tr className="border-b border-[#F2DFCE] dark:border-[#3D302A] bg-[#FFF8F0] dark:bg-[#2E241F] text-xs font-semibold text-[#5C473C] dark:text-[#E7D2C3]">
+                  <th className="py-3.5 px-5">Architecture</th>
+                  <th className="py-3.5 px-5">Privilege Boundary</th>
+                  <th className="py-3.5 px-5">Dispatch Overhead</th>
+                  <th className="py-3.5 px-5">Fault Containment</th>
+                  <th className="py-3.5 px-5">Primary Use Case</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F2DFCE] dark:divide-[#3D302A] text-sm">
+                {ARCHITECTURE_COMPARE.map((row) => (
+                  <tr
+                    key={row.model}
+                    className="hover:bg-[#FFFBF5] dark:hover:bg-[#2A221E] transition-colors"
+                  >
+                    <td className="py-4 px-5 font-semibold text-[#1F1612] dark:text-[#FFF7ED] whitespace-nowrap">
+                      {row.model}
+                    </td>
+                    <td className="py-4 px-5 text-[#5C473C] dark:text-[#E7D2C3]">{row.isolation}</td>
+                    <td className="py-4 px-5 text-[#5C473C] dark:text-[#E7D2C3]">{row.ipcCost}</td>
+                    <td className="py-4 px-5 text-[#5C473C] dark:text-[#E7D2C3]">{row.faultDomain}</td>
+                    <td className="py-4 px-5 text-[#5C473C] dark:text-[#E7D2C3]">{row.idealFor}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {/* Section 4: Direct Lab Directory (Every card goes through the auth gate) */}
+        <section
+          id="workspaces"
+          className="border-t border-[#F2DFCE] dark:border-[#3D302A] bg-white dark:bg-[#1D1714] py-20"
+        >
+          <div className="max-w-[1200px] mx-auto px-6">
+            <div className="max-w-2xl mb-12">
+              <div className="text-xs font-medium text-orange-700 dark:text-orange-400 mb-2">
+                Workspace Directory
+              </div>
+              <h2
+                className="font-display text-3xl font-bold tracking-tight text-[#1F1612] dark:text-[#FFF7ED]"
+                style={{ textWrap: 'balance' }}
+              >
+                Jump directly into any laboratory module.
+              </h2>
+              <p className="mt-2.5 text-sm sm:text-base text-[#5C473C] dark:text-[#E7D2C3]">
+                {user
+                  ? 'Select a module below to open it immediately inside your active OSForge session.'
+                  : 'Select any laboratory below — you will be prompted to sign in first, then taken straight to that workspace.'}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+              {WORKSPACE_SHOWCASE.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onEnterApp(item.id)}
+                    className="group text-left p-6 rounded-2xl border border-[#F2DFCE] dark:border-[#3D302A] bg-[#FFFBF5] dark:bg-[#221B18] hover:border-orange-500 dark:hover:border-orange-400 transition-colors flex flex-col justify-between focus-visible:outline-2 focus-visible:outline-orange-600"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between text-xs text-[#856B5E] dark:text-[#B89D8B] mb-4">
+                        <span className="font-mono tabular-nums">{item.index}</span>
+                        <Icon className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+                      </div>
+                      <h3 className="font-display text-base font-bold text-[#1F1612] dark:text-[#FFF7ED] group-hover:text-orange-700 dark:group-hover:text-orange-300 transition-colors">
+                        {item.title}
+                      </h3>
+                      <p className="mt-2 text-xs leading-relaxed text-[#5C473C] dark:text-[#E7D2C3]">
+                        {item.summary}
+                      </p>
+                    </div>
+                    <div className="mt-5 pt-3 border-t border-[#F2DFCE] dark:border-[#3D302A] flex items-center justify-between text-[11px] font-medium text-[#856B5E] dark:text-[#B89D8B]">
+                      <span>{item.metric}</span>
+                      <ArrowRight className="w-3.5 h-3.5 text-orange-600 transition-transform group-hover:translate-x-0.5 shrink-0" />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* Section 5: Curriculum & Final Conversion */}
+        <section id="curriculum" className="max-w-[1200px] mx-auto px-6 py-20">
+          <div className="rounded-3xl border border-[#F2DFCE] dark:border-[#3D302A] bg-[#FFF3E6] dark:bg-[#221B18] p-8 sm:p-12 lg:p-14 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            <div className="lg:col-span-8">
+              <div className="flex items-center gap-2 text-xs font-medium text-orange-800 dark:text-orange-300 mb-3">
+                <GraduationCap className="w-4 h-4" />
+                <span>Guided Lessons · Automated Lab Challenges · Portable JSON Exports</span>
+              </div>
+              <h2
+                className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#1F1612] dark:text-[#FFF7ED]"
+                style={{ textWrap: 'balance' }}
+              >
+                Ready to assemble and inspect your own virtual operating system?
+              </h2>
+              <p className="mt-3 text-base text-[#5C473C] dark:text-[#E7D2C3] max-w-[60ch] leading-relaxed">
+                Sign in locally to save custom hardware profiles, replay simulation snapshots,
+                complete structured operating-systems challenges, and export portable JSON bundles.
+              </p>
+            </div>
+            <div className="lg:col-span-4 flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end gap-3">
+              <button
+                type="button"
+                onClick={() => onEnterApp('home')}
+                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-sm font-semibold transition-colors whitespace-nowrap"
+              >
+                <span>{user ? 'Open OSForge Workstation' : 'Sign In & Launch OSForge'}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+              {!user && (
+                <button
+                  type="button"
+                  onClick={() => onOpenLogin('signup')}
+                  className="inline-flex items-center justify-center px-6 py-3 rounded-xl bg-white dark:bg-[#171210] border border-[#E6C7AD] dark:border-[#57453C] text-sm font-semibold text-[#1F1612] dark:text-[#FFF7ED] hover:border-orange-500 transition-colors whitespace-nowrap"
+                >
+                  Create Free Local Account
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+      </main>
+
+      {/* Quiet Footer */}
+      <footer className="border-t border-[#F2DFCE] dark:border-[#3D302A] bg-white dark:bg-[#171210]">
+        <div className="max-w-[1200px] mx-auto px-6 py-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#856B5E] dark:text-[#B89D8B]">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-display font-bold text-sm text-[#1F1612] dark:text-[#FFF7ED]">
+              OSForge
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>Browser-based educational virtual OS simulator. Does not modify host OS hardware.</span>
+          </div>
+          <div className="flex items-center gap-5 shrink-0">
+            <button
+              type="button"
+              onClick={() => onEnterApp('learning')}
+              className="hover:text-[#1F1612] dark:hover:text-white transition-colors whitespace-nowrap"
+            >
+              Curriculum
+            </button>
+            <button
+              type="button"
+              onClick={() => onEnterApp('library')}
+              className="hover:text-[#1F1612] dark:hover:text-white transition-colors whitespace-nowrap"
+            >
+              Documentation
+            </button>
+            <button
+              type="button"
+              onClick={() => (user ? onEnterApp('home') : onOpenLogin('login'))}
+              className="font-semibold text-orange-700 dark:text-orange-400 hover:underline whitespace-nowrap"
+            >
+              {user ? 'Workstation' : 'Sign In'}
+            </button>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+};
