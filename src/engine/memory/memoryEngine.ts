@@ -374,3 +374,191 @@ export function translateVirtualAddress(
     status: 'success',
   });
 
+  const nextState: MemoryState = {
+    ...state,
+    frames,
+    tlb,
+    tlbHits,
+    tlbMisses,
+    pageFaults,
+    accessCount: state.accessCount + 1,
+    clockHand,
+    fifoOrder,
+    processMaps: {
+      ...state.processMaps,
+      [pid]: {
+        ...procMap,
+        pageTable,
+      },
+    },
+  };
+
+  return {
+    state: nextState,
+    result: {
+      virtualAddress,
+      virtualAddressHex,
+      vpn,
+      l1Index,
+      l2Index,
+      offset,
+      tlbHit,
+      pageFault,
+      evictedFrame,
+      physicalFrame,
+      physicalAddress,
+      physicalAddressHex,
+      steps,
+    },
+  };
+}
+
+export function simulatePageReplacement(
+  referenceString: number[],
+  frameCount: number,
+  algorithm: PageReplacementAlgorithm
+): PageReplacementResult {
+  const capacity = Math.max(1, Math.min(16, Math.floor(frameCount)));
+  const frames: (number | null)[] = Array(capacity).fill(null);
+  const useBits: boolean[] = Array(capacity).fill(false);
+  const lastUsed: number[] = Array(capacity).fill(-1);
+  let fifoPointer = 0;
+  let clockPointer = 0;
+
+  let hits = 0;
+  let faults = 0;
+  const steps: PageReplacementStep[] = [];
+
+  for (let i = 0; i < referenceString.length; i++) {
+    const page = referenceString[i];
+    const existingIdx = frames.indexOf(page);
+
+    if (existingIdx !== -1) {
+      hits += 1;
+      lastUsed[existingIdx] = i;
+      useBits[existingIdx] = true;
+      steps.push({
+        step: i + 1,
+        page,
+        hit: true,
+        evictedPage: null,
+        framesSnapshot: [...frames],
+        pointerIndex: algorithm === 'clock' ? clockPointer : algorithm === 'fifo' ? fifoPointer : undefined,
+      });
+      continue;
+    }
+
+    faults += 1;
+    let evictedPage: number | null = null;
+    const emptyIdx = frames.indexOf(null);
+
+    if (emptyIdx !== -1) {
+      frames[emptyIdx] = page;
+      lastUsed[emptyIdx] = i;
+      useBits[emptyIdx] = true;
+      if (algorithm === 'clock') {
+        clockPointer = (emptyIdx + 1) % capacity;
+      }
+    } else if (algorithm === 'fifo') {
+      evictedPage = frames[fifoPointer];
+      frames[fifoPointer] = page;
+      lastUsed[fifoPointer] = i;
+      fifoPointer = (fifoPointer + 1) % capacity;
+    } else if (algorithm === 'lru') {
+      let lruIdx = 0;
+      for (let f = 1; f < capacity; f++) {
+        if (lastUsed[f] < lastUsed[lruIdx]) {
+          lruIdx = f;
+        }
+      }
+      evictedPage = frames[lruIdx];
+      frames[lruIdx] = page;
+      lastUsed[lruIdx] = i;
+    } else if (algorithm === 'optimal') {
+      let farthestIdx = 0;
+      let farthestDistance = -1;
+      for (let f = 0; f < capacity; f++) {
+        const currentPage = frames[f]!;
+        let nextUse = Number.POSITIVE_INFINITY;
+        for (let k = i + 1; k < referenceString.length; k++) {
+          if (referenceString[k] === currentPage) {
+            nextUse = k;
+            break;
+          }
+        }
+        if (nextUse > farthestDistance) {
+          farthestDistance = nextUse;
+          farthestIdx = f;
+        }
+      }
+      evictedPage = frames[farthestIdx];
+      frames[farthestIdx] = page;
+      lastUsed[farthestIdx] = i;
+    } else if (algorithm === 'clock') {
+      while (useBits[clockPointer]) {
+        useBits[clockPointer] = false;
+        clockPointer = (clockPointer + 1) % capacity;
+      }
+      evictedPage = frames[clockPointer];
+      frames[clockPointer] = page;
+      useBits[clockPointer] = true;
+      lastUsed[clockPointer] = i;
+      clockPointer = (clockPointer + 1) % capacity;
+    }
+
+    steps.push({
+      step: i + 1,
+      page,
+      hit: false,
+      evictedPage,
+      framesSnapshot: [...frames],
+      pointerIndex: algorithm === 'clock' ? clockPointer : algorithm === 'fifo' ? fifoPointer : undefined,
+    });
+  }
+
+  const total = referenceString.length || 1;
+  return {
+    algorithm,
+    frameCount: capacity,
+    referenceString: [...referenceString],
+    hits,
+    faults,
+    hitRate: Number(((hits / total) * 100).toFixed(2)),
+    faultRate: Number(((faults / total) * 100).toFixed(2)),
+    steps,
+  };
+}
+
+export function comparePageReplacementAlgorithms(
+  referenceString: number[],
+  frameCount: number
+): PageReplacementResult[] {
+  const algs: PageReplacementAlgorithm[] = ['fifo', 'lru', 'optimal', 'clock'];
+  return algs.map((alg) => simulatePageReplacement(referenceString, frameCount, alg));
+}
+
+export function calculateMemoryStats(state: MemoryState) {
+  const occupiedFrames = state.frames.filter((f) => f.pid !== null).length;
+  const freeFrames = state.totalFrames - occupiedFrames;
+  const usedPercent = state.totalFrames > 0 ? Number(((occupiedFrames / state.totalFrames) * 100).toFixed(1)) : 0;
+  const totalTlbLookups = state.tlbHits + state.tlbMisses;
+  const tlbHitRate = totalTlbLookups > 0 ? Number(((state.tlbHits / totalTlbLookups) * 100).toFixed(1)) : 0;
+
+  // Compute internal fragmentation from allocatedKB vs page-aligned frame bytes
+  let totalAllocatedBytes = 0;
+  let totalMappedBytes = 0;
+  for (const map of Object.values(state.processMaps)) {
+    totalAllocatedBytes += map.allocatedKB * 1024;
+    const mappedPages = map.pageTable.filter((p) => p.present).length;
+    totalMappedBytes += mappedPages * state.pageSizeBytes;
+  }
+  const internalFragBytes = Math.max(0, totalMappedBytes - Math.min(totalMappedBytes, totalAllocatedBytes));
+
+  return {
+    occupiedFrames,
+    freeFrames,
+    usedPercent,
+    tlbHitRate,
+    internalFragKB: Number((internalFragBytes / 1024).toFixed(1)),
+  };
+}
