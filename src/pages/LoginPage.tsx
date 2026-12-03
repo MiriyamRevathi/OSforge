@@ -197,3 +197,203 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             role="tablist"
             aria-label="Authentication mode"
             className="mt-6 grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#FFF3E6] dark:bg-[#2E241F] border border-[#F2DFCE] dark:border-[#3D302A]"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'login'}
+              onClick={() => handleModeChange('login')}
+              className={`py-2 px-3 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
+                mode === 'login'
+                  ? 'bg-white dark:bg-[#171210] text-orange-700 dark:text-orange-300 shadow-xs'
+                  : 'text-[#5C473C] dark:text-[#E7D2C3] hover:text-[#1F1612]'
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'signup'}
+              onClick={() => handleModeChange('signup')}
+              className={`py-2 px-3 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
+                mode === 'signup'
+                  ? 'bg-white dark:bg-[#171210] text-orange-700 dark:text-orange-300 shadow-xs'
+                  : 'text-[#5C473C] dark:text-[#E7D2C3] hover:text-[#1F1612]'
+              }`}
+            >
+              Create Account
+            </button>
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="mt-5 px-4 py-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 flex items-start gap-2.5 text-xs text-rose-800 dark:text-rose-200"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
+            {mode === 'signup' && (
+              <>
+                <div>
+                  <label
+                    htmlFor="auth-name"
+                    className="block text-xs font-semibold text-[#1F1612] dark:text-[#FFF7ED] mb-1.5"
+                  >
+                    Full Name
+                  </label>
+                  <input
+                    id="auth-name"
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="e.g. Maya Patel"
+                    autoComplete="name"
+                    className="w-full h-11 px-3.5 rounded-xl bg-white dark:bg-[#221B18] border border-[#E6C7AD] dark:border-[#57453C] text-sm text-[#1F1612] dark:text-[#FFF7ED] placeholder:text-[#A08476] focus:outline-none focus:ring-2 focus:ring-orange-500"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="auth-role"
+                    className="block text-xs font-semibold text-[#1F1612] dark:text-[#FFF7ED] mb-1.5"
+                  >
+                    Role
+                  </label>
+                  <select
+                    id="auth-role"
+                    value={role}
+                    onChange={(e) => setRole(e.target.value as UserRole)}
+                    className="w-full h-11 px-3.5 rounded-xl bg-white dark:bg-[#221B18] border border-[#E6C7AD] dark:border-[#57453C] text-sm text-[#1F1612] dark:text-[#FFF7ED] focus:outline-none focus:ring-2 focus:ring-orange-500"
+                  >
+                    {ROLES.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </>
+            )}
+
+            <div>
+              <label
+                htmlFor="auth-email"
+                className="block text-xs font-semibold text-[#1F1612] dark:text-[#FFF7ED] mb-1.5"
+              >
+                Email Address
+              </label>
+              <input
+                id="auth-email"
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="engineer@osforge.local"
+                autoComplete="email"
+                className="w-full h-11 px-3.5 rounded-xl bg-white dark:bg-[#221B18] border border-[#E6C7AD] dark:border-[#57453C] text-sm text-[#1F1612] dark:text-[#FFF7ED] placeholder:text-[#A08476] focus:outline-none focus:ring-2 focus:ring-orange-500"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="auth-password"
+                className="block text-xs font-semibold text-[#1F1612] dark:text-[#FFF7ED] mb-1.5"
+              >
+                Password
+              </label>
+              <div className="relative">
+                <input
+                  id="auth-password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="At least 6 characters"
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                  className="w-full h-11 pl-3.5 pr-11 rounded-xl bg-white dark:bg-[#221B18] border border-[#E6C7AD] dark:border-[#57453C] text-sm text-[#1F1612] dark:text-[#FFF7ED] placeholder:text-[#A08476] focus:outline-none focus:ring-2 focus:ring-orange-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((s) => !s)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-[#856B5E] hover:text-[#1F1612] dark:hover:text-white"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            {mode === 'signup' && (
+              <div>
+                <label
+                  htmlFor="auth-confirm-password"
+                  className="block text-xs font-semibold text-[#1F1612] dark:text-[#FFF7ED] mb-1.5"
+                >
+                  Confirm Password
+                </label>
+                <input
+                  id="auth-confirm-password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Re-enter your password"
+                  autoComplete="new-password"
+                  className="w-full h-11 px-3.5 rounded-xl bg-white dark:bg-[#221B18] border border-[#E6C7AD] dark:border-[#57453C] text-sm text-[#1F1612] dark:text-[#FFF7ED] placeholder:text-[#A08476] focus:outline-none focus:ring-2 focus:ring-orange-500"
+                />
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full h-11 mt-2 inline-flex items-center justify-center gap-2 rounded-xl bg-orange-600 hover:bg-orange-700 disabled:opacity-60 text-white text-sm font-semibold transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600"
+            >
+              <span>
+                {submitting
+                  ? 'Authenticating...'
+                  : mode === 'login'
+                    ? 'Sign In & Open Workstation'
+                    : 'Create Account & Enter Lab'}
+              </span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </form>
+
+          {/* Divider + Quick Demo Engineer Sign-In */}
+          <div className="mt-6 pt-6 border-t border-[#F2DFCE] dark:border-[#3D302A]">
+            <div className="flex items-center justify-between text-xs text-[#5C473C] dark:text-[#E7D2C3] mb-3">
+              <span className="font-semibold text-[#1F1612] dark:text-[#FFF7ED] inline-flex items-center gap-1.5">
+                <KeyRound className="w-3.5 h-3.5 text-orange-600" />
+                Instant Demo Access
+              </span>
+              <span className="font-mono text-[11px] text-[#856B5E] dark:text-[#B89D8B]">
+                {DEMO_CREDENTIALS.email}
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={handleDemoSignIn}
+              className="w-full h-10 inline-flex items-center justify-center gap-2 rounded-xl bg-white dark:bg-[#221B18] border border-[#E6C7AD] dark:border-[#57453C] hover:border-orange-500 text-sm font-semibold text-[#1F1612] dark:text-[#FFF7ED] transition-colors whitespace-nowrap"
+            >
+              <UserCheck className="w-4 h-4 text-orange-600" />
+              <span>Continue as Demo Engineer ({DEMO_CREDENTIALS.name})</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-center gap-2 text-xs text-[#856B5E] dark:text-[#B89D8B]">
+          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+          <span>Local-only credentials hashed with SHA-256 in your browser. No external servers.</span>
+        </div>
+      </main>
+    </div>
+  );
+};
