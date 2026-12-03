@@ -1,0 +1,226 @@
+import React, { useMemo, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Lock, Unlock } from 'lucide-react';
+import { useOSForgeStore } from '../store/useOSForgeStore';
+import {
+  DEFAULT_BANKERS_INPUT,
+  detectDeadlockFromEdges,
+  evaluateBankersRequest,
+  runBankersAlgorithm,
+} from '../engine/ipc/ipcEngine';
+import { BankersInput, ResourceGraphEdge } from '../engine/types';
+import { WorkspaceHeader } from '../components/common/WorkspaceHeader';
+
+const GRAPH_COORDS: Record<string, { x: number; y: number; type: 'process' | 'resource' }> = {
+  P1: { x: 140, y: 75, type: 'process' },
+  P2: { x: 320, y: 75, type: 'process' },
+  P3: { x: 500, y: 75, type: 'process' },
+  R1: { x: 140, y: 200, type: 'resource' },
+  R2: { x: 320, y: 200, type: 'resource' },
+  R3: { x: 500, y: 200, type: 'resource' },
+};
+
+const DEADLOCK_EDGES: ResourceGraphEdge[] = [
+  { from: 'R1', to: 'P1', kind: 'assignment' },
+  { from: 'P1', to: 'R2', kind: 'request' },
+  { from: 'R2', to: 'P2', kind: 'assignment' },
+  { from: 'P2', to: 'R3', kind: 'request' },
+  { from: 'R3', to: 'P3', kind: 'assignment' },
+  { from: 'P3', to: 'R1', kind: 'request' },
+];
+
+const SAFE_EDGES: ResourceGraphEdge[] = [
+  { from: 'R1', to: 'P1', kind: 'assignment' },
+  { from: 'P1', to: 'R2', kind: 'request' },
+  { from: 'R2', to: 'P2', kind: 'assignment' },
+  { from: 'P2', to: 'R3', kind: 'request' },
+  { from: 'R3', to: 'P3', kind: 'assignment' },
+];
+
+export const IpcLabWorkspace: React.FC = () => {
+  const sim = useOSForgeStore((s) => s.simulation);
+  const ipcPipeWrite = useOSForgeStore((s) => s.ipcPipeWrite);
+  const ipcPipeRead = useOSForgeStore((s) => s.ipcPipeRead);
+  const ipcMqSend = useOSForgeStore((s) => s.ipcMqSend);
+  const ipcMqReceive = useOSForgeStore((s) => s.ipcMqReceive);
+  const ipcShmWrite = useOSForgeStore((s) => s.ipcShmWrite);
+  const ipcSemWait = useOSForgeStore((s) => s.ipcSemWait);
+  const ipcSemSignal = useOSForgeStore((s) => s.ipcSemSignal);
+  const ipcMutexLock = useOSForgeStore((s) => s.ipcMutexLock);
+  const ipcMutexUnlock = useOSForgeStore((s) => s.ipcMutexUnlock);
+  const ipcSendSignal = useOSForgeStore((s) => s.ipcSendSignal);
+  const ipcTogglePcSync = useOSForgeStore((s) => s.ipcTogglePcSync);
+  const ipcStepProducerConsumer = useOSForgeStore((s) => s.ipcStepProducerConsumer);
+  const ipcSetResourceEdges = useOSForgeStore((s) => s.ipcSetResourceEdges);
+
+  const [activeTab, setActiveTab] = useState<'primitives' | 'race' | 'deadlock'>('primitives');
+  const [pipeText, setPipeText] = useState('telemetry_packet');
+  const [pipeLog, setPipeLog] = useState('');
+  const [mqText, setMqText] = useState('checkpoint_ready');
+  const [mqLog, setMqLog] = useState('');
+  const [shmKey, setShmKey] = useState('status');
+  const [shmVal, setShmVal] = useState('synced');
+  const [actorPid, setActorPid] = useState<number>(3);
+  const [signalType, setSignalType] = useState<'SIGUSR1' | 'SIGSTOP' | 'SIGCONT' | 'SIGTERM'>('SIGUSR1');
+
+  // Banker's Algorithm interactive state
+  const [bankers, setBankers] = useState<BankersInput>(DEFAULT_BANKERS_INPUT);
+  const [reqProcIdx, setReqProcIdx] = useState<number>(1);
+  const [reqVector, setReqVector] = useState<number[]>([1, 0, 2]);
+  const [reqFeedback, setReqFeedback] = useState<string | null>(null);
+
+  const deadlockResult = useMemo(
+    () => detectDeadlockFromEdges(sim.ipc.resourceEdges),
+    [sim.ipc.resourceEdges]
+  );
+  const bankersResult = useMemo(() => runBankersAlgorithm(bankers), [bankers]);
+
+  const pipe = sim.ipc.pipes[0];
+  const mq = sim.ipc.messageQueues[0];
+  const shm = sim.ipc.sharedMemory[0];
+  const sem = sim.ipc.semaphores[0];
+  const mtx = sim.ipc.mutexes[0];
+  const pc = sim.ipc.producerConsumer;
+
+  return (
+    <div className="space-y-6">
+      <WorkspaceHeader
+        meta="IPC Primitives · Race Condition Sandbox · Deadlock & Banker's Algorithm"
+        title="Inter-Process Communication & Synchronization Lab"
+        description="Experiment with pipes, message queues, shared memory, semaphores, mutexes, and signals. Observe race conditions, detect deadlocks via Resource Allocation & Wait-For graphs, and verify safe states with Banker’s Algorithm."
+        actions={
+          <div className="flex items-center gap-1 p-1 bg-[#FFEDD5] dark:bg-[#2E241F] rounded-lg">
+            {[
+              { id: 'primitives', label: 'IPC Primitives' },
+              { id: 'race', label: 'Producer-Consumer' },
+              { id: 'deadlock', label: 'Deadlocks & Banker' },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id as typeof activeTab)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  activeTab === t.id
+                    ? 'bg-white dark:bg-orange-600 text-orange-950 dark:text-white shadow-sm'
+                    : 'text-[#5C473C] dark:text-[#E7D2C3]'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        }
+      />
+
+      {activeTab === 'primitives' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Pipe */}
+          <section className="bg-white dark:bg-[#221B18] border border-[#F2DFCE] dark:border-[#3D302A] rounded-xl p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-display font-semibold">Pipe · {pipe.name}</h2>
+              <span className="text-xs font-mono text-[#856B5E] tabular-nums">
+                {pipe.buffer.length}/{pipe.capacity} slots
+              </span>
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={pipeText}
+                onChange={(e) => setPipeText(e.target.value)}
+                className="flex-1 h-8 px-2.5 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] text-xs font-mono"
+              />
+              <button
+                type="button"
+                onClick={() => setPipeLog(ipcPipeWrite(pipe.id, pipeText) ?? `Wrote "${pipeText}"`)}
+                className="px-3 py-1.5 text-xs font-medium text-white bg-orange-600 hover:bg-orange-700 rounded-lg"
+              >
+                Write
+              </button>
+              <button
+                type="button"
+                onClick={() => setPipeLog(ipcPipeRead(pipe.id))}
+                className="px-3 py-1.5 text-xs font-medium border border-[#F0CFB0] rounded-lg hover:bg-[#FFF8F0]"
+              >
+                Read
+              </button>
+            </div>
+            <div className="p-2.5 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] font-mono text-xs min-h-[52px]">
+              Buffer: [{pipe.buffer.map((b) => `"${b}"`).join(', ') || 'empty'}]
+              {pipeLog && <div className="text-orange-600 dark:text-orange-300 mt-1">{pipeLog}</div>}
+            </div>
+          </section>
+
+          {/* Message Queue */}
+          <section className="bg-white dark:bg-[#221B18] border border-[#F2DFCE] dark:border-[#3D302A] rounded-xl p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-display font-semibold">Message Queue · {mq.name}</h2>
+              <span className="text-xs font-mono text-[#856B5E] tabular-nums">
+                {mq.messages.length}/{mq.maxMessages} queued
+              </span>
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={mqText}
+                onChange={(e) => setMqText(e.target.value)}
+                className="flex-1 h-8 px-2.5 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] text-xs font-mono"
+              />
+              <button
+                type="button"
+                onClick={() => setMqLog(ipcMqSend(mq.id, actorPid, 'DATA', mqText) ?? `Queued "${mqText}"`)}
+                className="px-3 py-1.5 text-xs font-medium text-white bg-orange-600 hover:bg-orange-700 rounded-lg"
+              >
+                Enqueue
+              </button>
+              <button
+                type="button"
+                onClick={() => setMqLog(ipcMqReceive(mq.id))}
+                className="px-3 py-1.5 text-xs font-medium border border-[#F0CFB0] rounded-lg hover:bg-[#FFF8F0]"
+              >
+                Dequeue
+              </button>
+            </div>
+            <div className="p-2.5 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] font-mono text-xs space-y-1">
+              {mq.messages.slice(0, 3).map((m) => (
+                <div key={m.id}>
+                  [{m.type}] PID {m.senderPid}: {m.payload}
+                </div>
+              ))}
+              {mq.messages.length === 0 && <div className="text-[#856B5E]">Queue empty</div>}
+              {mqLog && <div className="text-orange-600 dark:text-orange-300">{mqLog}</div>}
+            </div>
+          </section>
+
+          {/* Shared Memory */}
+          <section className="bg-white dark:bg-[#221B18] border border-[#F2DFCE] dark:border-[#3D302A] rounded-xl p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-display font-semibold">Shared Memory · {shm.name}</h2>
+              <span className="text-xs font-mono text-[#856B5E]">Attached PIDs: [{shm.attachedPids.join(', ')}]</span>
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={shmKey}
+                onChange={(e) => setShmKey(e.target.value)}
+                placeholder="Key"
+                className="w-28 h-8 px-2.5 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] text-xs font-mono"
+              />
+              <input
+                type="text"
+                value={shmVal}
+                onChange={(e) => setShmVal(e.target.value)}
+                placeholder="Value"
+                className="flex-1 h-8 px-2.5 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] text-xs font-mono"
+              />
+              <button
+                type="button"
+                onClick={() => ipcShmWrite(shm.id, shmKey, shmVal)}
+                className="px-3 py-1.5 text-xs font-medium text-white bg-orange-600 hover:bg-orange-700 rounded-lg"
+              >
+                Write SHM
+              </button>
+            </div>
+            <div className="p-2.5 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] font-mono text-xs">
+              {Object.entries(shm.data).map(([k, v]) => (
+                <div key={k}>
+                  {k}: &quot;{v}&quot;
+                </div>
