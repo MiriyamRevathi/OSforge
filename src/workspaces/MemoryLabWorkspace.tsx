@@ -247,3 +247,252 @@ export const MemoryLabWorkspace: React.FC = () => {
                 <label className="text-xs font-medium text-[#5C473C] dark:text-[#E7D2C3]">Access Mode</label>
                 <select
                   value={isWrite ? 'write' : 'read'}
+                  onChange={(e) => setIsWrite(e.target.value === 'write')}
+                  className="w-full h-9 px-2.5 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] dark:border-[#57453C] text-sm"
+                >
+                  <option value="read">Read Access</option>
+                  <option value="write">Write (sets Dirty bit)</option>
+                </select>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-2 px-4 text-sm font-medium text-white bg-orange-600 hover:bg-orange-700 rounded-lg transition-colors"
+            >
+              Translate for PID {activeMap?.pid ?? selectedPid}
+            </button>
+          </form>
+
+          {translation ? (
+            <div className="space-y-3 pt-2 border-t border-[#F2DFCE] dark:border-[#3D302A]">
+              <div className="grid grid-cols-2 gap-2 p-3 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] text-xs font-mono tabular-nums">
+                <div>
+                  <span className="text-[#856B5E] block text-[10px]">Virtual Address</span>
+                  {translation.virtualAddressHex} (VPN {translation.vpn})
+                </div>
+                <div>
+                  <span className="text-[#856B5E] block text-[10px]">Physical Address</span>
+                  <span className="text-orange-700 dark:text-orange-300 font-semibold">
+                    {translation.physicalAddressHex} (F{translation.physicalFrame})
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {translation.steps.map((st) => (
+                  <div
+                    key={st.step}
+                    className="p-2.5 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F7E6D4] dark:border-[#3D302A] text-xs space-y-0.5"
+                  >
+                    <div className="flex items-center justify-between font-medium">
+                      <span className="text-[#1F1612] dark:text-[#FFF7ED]">
+                        {st.step}. {st.label}
+                      </span>
+                      <span
+                        className={`font-mono text-[10px] uppercase ${
+                          st.status === 'hit' || st.status === 'success'
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : st.status === 'fault'
+                              ? 'text-red-600 dark:text-red-400'
+                              : 'text-amber-700 dark:text-amber-400'
+                        }`}
+                      >
+                        {st.status}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#5C473C] dark:text-[#E7D2C3] leading-snug">{st.detail}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="text-xs text-[#856B5E] py-4 text-center">
+              Enter a virtual address (e.g. 4096, 8192, or 0x1040) to inspect TLB lookup, multi-level page table walk, and physical frame composition.
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Multi-level Page Table & Segmentation Map for Selected Process */}
+      {activeMap && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <section className="bg-white dark:bg-[#221B18] border border-[#F2DFCE] dark:border-[#3D302A] rounded-xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-[#F2DFCE] dark:border-[#3D302A] flex items-center justify-between">
+              <h2 className="text-sm font-display font-semibold text-[#1F1612] dark:text-[#FFF7ED]">
+                2-Level Page Table · PID {activeMap.pid} ({activeMap.processName})
+              </h2>
+              <Layers className="w-4 h-4 text-[#856B5E]" />
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs font-mono tabular-nums">
+                <thead className="bg-[#FFF8F0] dark:bg-[#2E241F] text-[#5C473C] dark:text-[#E7D2C3] border-b border-[#F2DFCE] dark:border-[#3D302A]">
+                  <tr>
+                    <th className="py-2 px-3">VPN</th>
+                    <th className="py-2 px-3">L1 / L2</th>
+                    <th className="py-2 px-3">Frame</th>
+                    <th className="py-2 px-3">Present</th>
+                    <th className="py-2 px-3">Perms</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#FFEDD5] dark:divide-[#3D302A]">
+                  {activeMap.pageTable.map((pte) => (
+                    <tr key={pte.vpn}>
+                      <td className="py-2 px-3 font-semibold">{pte.vpn}</td>
+                      <td className="py-2 px-3">
+                        [{pte.l1Index}] -&gt; [{pte.l2Index}]
+                      </td>
+                      <td className="py-2 px-3">{pte.frameIndex !== null ? `F${pte.frameIndex}` : 'Disk'}</td>
+                      <td className={`py-2 px-3 ${pte.present ? 'text-emerald-700' : 'text-amber-700'}`}>
+                        {pte.present ? 'Yes' : 'Fault'}
+                      </td>
+                      <td className="py-2 px-3">{pte.permissions}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="bg-white dark:bg-[#221B18] border border-[#F2DFCE] dark:border-[#3D302A] rounded-xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-[#F2DFCE] dark:border-[#3D302A]">
+              <h2 className="text-sm font-display font-semibold text-[#1F1612] dark:text-[#FFF7ED]">
+                Process Segmentation Table · PID {activeMap.pid}
+              </h2>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs font-mono tabular-nums">
+                <thead className="bg-[#FFF8F0] dark:bg-[#2E241F] text-[#5C473C] dark:text-[#E7D2C3] border-b border-[#F2DFCE] dark:border-[#3D302A]">
+                  <tr>
+                    <th className="py-2 px-3">Segment</th>
+                    <th className="py-2 px-3">Base</th>
+                    <th className="py-2 px-3">Limit</th>
+                    <th className="py-2 px-3">Protection</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#FFEDD5] dark:divide-[#3D302A]">
+                  {activeMap.segments.map((seg) => (
+                    <tr key={seg.id}>
+                      <td className="py-2 px-3 font-sans font-medium capitalize text-[#1F1612] dark:text-[#FFF7ED]">
+                        {seg.name}
+                      </td>
+                      <td className="py-2 px-3">0x{seg.base.toString(16).toUpperCase().padStart(5, '0')}</td>
+                      <td className="py-2 px-3">{(seg.limit / 1024).toFixed(1)} KB</td>
+                      <td className="py-2 px-3">{seg.permissions}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* Page Replacement Algorithm Simulator & Comparison */}
+      <section className="bg-white dark:bg-[#221B18] border border-[#F2DFCE] dark:border-[#3D302A] rounded-xl p-5 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="space-y-1 flex-1">
+            <h2 className="text-sm font-display font-semibold text-[#1F1612] dark:text-[#FFF7ED]">
+              Page Replacement Simulator (FIFO · LRU · Optimal · Clock)
+            </h2>
+            <label className="text-xs text-[#856B5E] block">Page Reference String (comma or space separated)</label>
+            <input
+              type="text"
+              value={refStringInput}
+              onChange={(e) => setRefStringInput(e.target.value)}
+              className="w-full h-9 px-3 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] dark:border-[#57453C] font-mono text-xs"
+            />
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
+            <div className="space-y-1">
+              <label className="text-xs text-[#856B5E] block">Frames ({sandboxFrames})</label>
+              <input
+                type="range"
+                min={2}
+                max={7}
+                value={sandboxFrames}
+                onChange={(e) => setSandboxFrames(Number(e.target.value))}
+                className="w-28 accent-orange-600"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs text-[#856B5E] block">Policy</label>
+              <select
+                value={sandboxAlg}
+                onChange={(e) => setSandboxAlg(e.target.value as PageReplacementAlgorithm)}
+                className="h-9 px-2.5 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] dark:border-[#57453C] text-xs uppercase font-medium"
+              >
+                <option value="fifo">FIFO</option>
+                <option value="lru">LRU</option>
+                <option value="optimal">Optimal</option>
+                <option value="clock">Clock</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* Step-by-Step Replacement Matrix */}
+        <div className="overflow-x-auto">
+          <div className="inline-flex gap-1.5 pb-2">
+            {replacementResult.steps.map((st) => (
+              <div
+                key={st.step}
+                className={`w-12 rounded-lg border p-1.5 text-center font-mono text-xs ${
+                  st.hit
+                    ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800'
+                    : 'bg-[#FFF8F0] dark:bg-[#2E241F] border-[#F0CFB0] dark:border-[#57453C]'
+                }`}
+              >
+                <div className="font-bold text-[#1F1612] dark:text-[#FFF7ED] border-b border-[#F2DFCE] dark:border-[#3D302A] pb-1 mb-1">
+                  {st.page}
+                </div>
+                <div className="space-y-0.5">
+                  {st.framesSnapshot.map((val, fIdx) => (
+                    <div
+                      key={fIdx}
+                      className={`text-[11px] py-0.5 rounded ${
+                        val === st.page ? 'bg-orange-600 text-white font-semibold' : 'text-[#5C473C] dark:text-[#E7D2C3]'
+                      }`}
+                    >
+                      {val === null ? '·' : val}
+                    </div>
+                  ))}
+                </div>
+                <div
+                  className={`text-[9px] font-semibold mt-1 ${
+                    st.hit ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'
+                  }`}
+                >
+                  {st.hit ? 'HIT' : 'FAULT'}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Comparison Summary */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-[#F2DFCE] dark:border-[#3D302A]">
+          {replacementComparison.map((c) => (
+            <button
+              key={c.algorithm}
+              type="button"
+              onClick={() => setSandboxAlg(c.algorithm)}
+              className={`p-3 rounded-lg border text-left transition-colors ${
+                c.algorithm === sandboxAlg
+                  ? 'bg-[#FFEDD5] dark:bg-rose-950/60 border-orange-500'
+                  : 'bg-[#FFF8F0] dark:bg-[#2E241F] border-[#F7E6D4] dark:border-[#3D302A]'
+              }`}
+            >
+              <div className="text-xs font-semibold uppercase text-[#1F1612] dark:text-[#FFF7ED]">
+                {c.algorithm}
+              </div>
+              <div className="text-xs font-mono tabular-nums text-[#5C473C] dark:text-[#E7D2C3] mt-1">
+                {c.faults} faults · {c.hits} hits ({c.hitRate}%)
+              </div>
+            </button>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+};
