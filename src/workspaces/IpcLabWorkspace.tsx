@@ -450,3 +450,230 @@ export const IpcLabWorkspace: React.FC = () => {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
               <div className="lg:col-span-7">
                 <svg
+                  viewBox="0 0 640 260"
+                  className="w-full h-auto rounded-lg bg-[#FFF8F0] dark:bg-[#1B1512] border border-[#F7E6D4] dark:border-[#3B2E27]"
+                  role="img"
+                  aria-label="Resource Allocation Graph"
+                >
+                  <defs>
+                    <marker id="rag-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+                      <polygon points="0 0, 8 3, 0 6" fill="#EA580C" />
+                    </marker>
+                    <marker id="rag-deadlock" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+                      <polygon points="0 0, 8 3, 0 6" fill="#DC2626" />
+                    </marker>
+                  </defs>
+
+                  {sim.ipc.resourceEdges.map((edge, idx) => {
+                    const a = GRAPH_COORDS[edge.from];
+                    const b = GRAPH_COORDS[edge.to];
+                    if (!a || !b) return null;
+                    const dx = b.x - a.x;
+                    const dy = b.y - a.y;
+                    const len = Math.hypot(dx, dy) || 1;
+                    const x1 = a.x + (dx / len) * 28;
+                    const y1 = a.y + (dy / len) * 28;
+                    const x2 = b.x - (dx / len) * 32;
+                    const y2 = b.y - (dy / len) * 32;
+                    const inCycle =
+                      deadlockResult.hasDeadlock &&
+                      (deadlockResult.cycleNodes.includes(edge.from) || deadlockResult.cycleNodes.includes(edge.to));
+                    return (
+                      <line
+                        key={idx}
+                        x1={x1}
+                        y1={y1}
+                        x2={x2}
+                        y2={y2}
+                        stroke={inCycle ? '#DC2626' : '#EA580C'}
+                        strokeWidth={inCycle ? 2.2 : 1.6}
+                        strokeDasharray={edge.kind === 'request' ? '5 3' : undefined}
+                        markerEnd={inCycle ? 'url(#rag-deadlock)' : 'url(#rag-arrow)'}
+                      />
+                    );
+                  })}
+
+                  {Object.entries(GRAPH_COORDS).map(([id, pos]) => {
+                    const inCycle = deadlockResult.cycleNodes.includes(id);
+                    if (pos.type === 'process') {
+                      return (
+                        <g key={id}>
+                          <circle
+                            cx={pos.x}
+                            cy={pos.y}
+                            r="24"
+                            fill={inCycle ? '#FEE2E2' : '#FFFFFF'}
+                            stroke={inCycle ? '#DC2626' : '#EA580C'}
+                            strokeWidth="2"
+                          />
+                          <text x={pos.x} y={pos.y + 4} textAnchor="middle" fontSize="13" fontWeight="700" fill="#1F1612">
+                            {id}
+                          </text>
+                        </g>
+                      );
+                    }
+                    return (
+                      <g key={id}>
+                        <rect
+                          x={pos.x - 26}
+                          y={pos.y - 20}
+                          width="52"
+                          height="40"
+                          rx="6"
+                          fill="#FFEDD5"
+                          stroke="#E11D48"
+                          strokeWidth="1.8"
+                        />
+                        <text x={pos.x} y={pos.y + 4} textAnchor="middle" fontSize="12" fontWeight="700" fill="#9A3412">
+                          {id}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </svg>
+              </div>
+
+              <div className="lg:col-span-5 space-y-3 text-xs">
+                <div
+                  className={`p-4 rounded-lg border space-y-1.5 ${
+                    deadlockResult.hasDeadlock
+                      ? 'bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-800'
+                      : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 font-semibold">
+                    {deadlockResult.hasDeadlock ? (
+                      <AlertTriangle className="w-4 h-4 text-red-600" />
+                    ) : (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+                    )}
+                    <span>{deadlockResult.hasDeadlock ? 'DEADLOCK DETECTED' : 'NO DEADLOCK (SAFE)'}</span>
+                  </div>
+                  <p className="text-[#5C473C] dark:text-[#E7D2C3] leading-relaxed">
+                    {deadlockResult.explanation}
+                  </p>
+                </div>
+
+                <div className="p-3 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] space-y-1 font-mono">
+                  <div className="font-sans font-semibold text-[#1F1612] dark:text-[#FFF7ED]">
+                    Derived Wait-For Edges
+                  </div>
+                  {deadlockResult.waitForEdges.length === 0 ? (
+                    <div className="text-[#856B5E]">None</div>
+                  ) : (
+                    deadlockResult.waitForEdges.map((w, i) => (
+                      <div key={i}>
+                        {w.from} waits for {w.to} (via {w.resource})
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Banker's Algorithm Simulator */}
+          <section className="bg-white dark:bg-[#221B18] border border-[#F2DFCE] dark:border-[#3D302A] rounded-xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-display font-semibold">
+                  Banker&apos;s Algorithm Deadlock Avoidance
+                </h2>
+                <p className="text-xs text-[#856B5E]">
+                  Available Vector: [{bankers.available.join(', ')}] · {bankersResult.explanation}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setBankers(DEFAULT_BANKERS_INPUT);
+                  setReqFeedback(null);
+                }}
+                className="px-3 py-1.5 text-xs font-medium border border-[#F0CFB0] rounded-lg hover:bg-[#FFF8F0]"
+              >
+                Reset Matrices
+              </button>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs font-mono tabular-nums">
+                <thead className="bg-[#FFF8F0] dark:bg-[#2E241F] text-[#5C473C] border-b border-[#F2DFCE] dark:border-[#3D302A]">
+                  <tr>
+                    <th className="py-2 px-3">Process</th>
+                    <th className="py-2 px-3">Allocation (R0, R1, R2)</th>
+                    <th className="py-2 px-3">Max (R0, R1, R2)</th>
+                    <th className="py-2 px-3">Need = Max - Alloc</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#FFEDD5] dark:divide-[#3D302A]">
+                  {bankers.processes.map((proc, i) => (
+                    <tr key={proc}>
+                      <td className="py-2 px-3 font-semibold">{proc}</td>
+                      <td className="py-2 px-3">[{bankers.allocation[i].join(', ')}]</td>
+                      <td className="py-2 px-3">[{bankers.max[i].join(', ')}]</td>
+                      <td className="py-2 px-3 text-orange-600 dark:text-orange-300 font-semibold">
+                        [{bankersResult.need[i].join(', ')}]
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Test Resource Request */}
+            <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-[#F2DFCE] dark:border-[#3D302A] text-xs">
+              <span className="font-semibold">Test Request:</span>
+              <select
+                value={reqProcIdx}
+                onChange={(e) => setReqProcIdx(Number(e.target.value))}
+                className="h-8 px-2 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0]"
+              >
+                {bankers.processes.map((p, idx) => (
+                  <option key={p} value={idx}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+              {reqVector.map((val, rIdx) => (
+                <label key={rIdx} className="flex items-center gap-1 font-mono">
+                  <span>R{rIdx}:</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={9}
+                    value={val}
+                    onChange={(e) => {
+                      const next = [...reqVector];
+                      next[rIdx] = Number(e.target.value);
+                      setReqVector(next);
+                    }}
+                    className="w-12 h-8 px-2 rounded bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0]"
+                  />
+                </label>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  const res = evaluateBankersRequest(bankers, reqProcIdx, reqVector);
+                  setReqFeedback(res.reason);
+                  if (res.granted && res.nextInput) {
+                    setBankers(res.nextInput);
+                  }
+                }}
+                className="px-3.5 py-1.5 text-xs font-medium text-white bg-orange-600 hover:bg-orange-700 rounded-lg"
+              >
+                Evaluate &amp; Grant If Safe
+              </button>
+            </div>
+
+            {reqFeedback && (
+              <div className="p-3 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] text-xs font-medium">
+                {reqFeedback}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+    </div>
+  );
+};
