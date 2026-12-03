@@ -231,3 +231,236 @@ export interface PhysicalFrame {
   allocatedAtTick: number;
   lastAccessedTick: number;
   referenced: boolean; // for Clock / Second Chance
+  dirty: boolean;
+}
+
+export interface PageTableEntry {
+  vpn: number;
+  l1Index: number;
+  l2Index: number;
+  frameIndex: number | null;
+  present: boolean;
+  referenced: boolean;
+  dirty: boolean;
+  permissions: 'r--' | 'rw-' | 'r-x';
+}
+
+export interface SegmentEntry {
+  id: number;
+  name: 'code' | 'data' | 'heap' | 'stack';
+  base: number;
+  limit: number;
+  permissions: 'r-x' | 'rw-' | 'r--';
+}
+
+export interface TLBEntry {
+  pid: number;
+  vpn: number;
+  frameIndex: number;
+  lastUsedTick: number;
+}
+
+export interface MemoryProcessMap {
+  pid: number;
+  processName: string;
+  allocatedKB: number;
+  pageTable: PageTableEntry[];
+  segments: SegmentEntry[];
+}
+
+export interface AddressTranslationStep {
+  step: number;
+  label: string;
+  detail: string;
+  status: 'info' | 'hit' | 'miss' | 'fault' | 'success';
+}
+
+export interface AddressTranslationResult {
+  virtualAddress: number;
+  virtualAddressHex: string;
+  vpn: number;
+  l1Index: number;
+  l2Index: number;
+  offset: number;
+  tlbHit: boolean;
+  pageFault: boolean;
+  evictedFrame?: { frameIndex: number; previousVpn: number; previousPid: number | null };
+  physicalFrame: number;
+  physicalAddress: number;
+  physicalAddressHex: string;
+  steps: AddressTranslationStep[];
+}
+
+export interface PageReplacementStep {
+  step: number;
+  page: number;
+  hit: boolean;
+  evictedPage: number | null;
+  framesSnapshot: (number | null)[];
+  pointerIndex?: number;
+}
+
+export interface PageReplacementResult {
+  algorithm: PageReplacementAlgorithm;
+  frameCount: number;
+  referenceString: number[];
+  hits: number;
+  faults: number;
+  hitRate: number;
+  faultRate: number;
+  steps: PageReplacementStep[];
+}
+
+export interface MemoryState {
+  totalFrames: number;
+  pageSizeBytes: number;
+  frames: PhysicalFrame[];
+  processMaps: Record<number, MemoryProcessMap>;
+  tlb: TLBEntry[];
+  tlbCapacity: number;
+  tlbHits: number;
+  tlbMisses: number;
+  pageFaults: number;
+  accessCount: number;
+  clockHand: number;
+  fifoOrder: number[];
+  replacementAlgorithm: PageReplacementAlgorithm;
+}
+
+// --- Virtual Filesystem ---
+
+export type VfsNodeType = 'file' | 'directory';
+
+export interface FilePermissions {
+  owner: { read: boolean; write: boolean; execute: boolean };
+  group: { read: boolean; write: boolean; execute: boolean };
+  other: { read: boolean; write: boolean; execute: boolean };
+}
+
+export interface VfsNode {
+  inode: number;
+  name: string;
+  type: VfsNodeType;
+  parentInode: number | null;
+  children: number[]; // child inodes for directories
+  content: string;
+  sizeBytes: number;
+  owner: string;
+  group: string;
+  permissions: FilePermissions;
+  createdAt: number;
+  modifiedAt: number;
+  blocks: number[];
+  indexBlock: number | null;
+}
+
+export interface FileDescriptor {
+  fd: number;
+  pid: number;
+  inode: number;
+  path: string;
+  mode: 'r' | 'w' | 'rw';
+  offset: number;
+  state: 'open' | 'closed';
+}
+
+export interface DiskBlock {
+  index: number;
+  inode: number | null;
+  fileName: string | null;
+  role: 'free' | 'data' | 'index' | 'system';
+  nextBlock: number | null;
+}
+
+export interface VfsState {
+  rootInode: number;
+  nextInode: number;
+  nextFd: number;
+  blockSizeBytes: number;
+  totalBlocks: number;
+  allocationMethod: FilesystemAllocationMethod;
+  nodes: Record<number, VfsNode>;
+  blocks: DiskBlock[];
+  fileDescriptors: FileDescriptor[];
+  mountPoint: string;
+}
+
+// --- Disk Scheduling ---
+
+export interface DiskScheduleStep {
+  step: number;
+  fromCylinder: number;
+  toCylinder: number;
+  seekDistance: number;
+  cumulativeSeek: number;
+}
+
+export interface DiskScheduleResult {
+  algorithm: DiskSchedulingAlgorithm;
+  initialHead: number;
+  maxCylinder: number;
+  direction: 'up' | 'down';
+  sequence: number[];
+  steps: DiskScheduleStep[];
+  totalSeekDistance: number;
+  averageSeekDistance: number;
+}
+
+// --- IPC & Synchronization ---
+
+export interface IpcPipe {
+  id: string;
+  name: string;
+  writerPid: number;
+  readerPid: number;
+  capacity: number;
+  buffer: string[];
+}
+
+export interface IpcMessage {
+  id: string;
+  senderPid: number;
+  type: string;
+  payload: string;
+  timestamp: number;
+}
+
+export interface IpcMessageQueue {
+  id: string;
+  name: string;
+  maxMessages: number;
+  messages: IpcMessage[];
+}
+
+export interface IpcSharedMemory {
+  id: string;
+  name: string;
+  sizeBytes: number;
+  attachedPids: number[];
+  data: Record<string, string>;
+}
+
+export interface IpcSemaphore {
+  id: string;
+  name: string;
+  value: number;
+  maxValue: number;
+  waitingPids: number[];
+}
+
+export interface IpcMutex {
+  id: string;
+  name: string;
+  locked: boolean;
+  ownerPid: number | null;
+  waitingPids: number[];
+}
+
+export interface IpcSignalLog {
+  id: string;
+  tick: number;
+  fromPid: number;
+  toPid: number;
+  signal: 'SIGTERM' | 'SIGSTOP' | 'SIGCONT' | 'SIGUSR1' | 'SIGKILL';
+  handled: boolean;
+  effect: string;
