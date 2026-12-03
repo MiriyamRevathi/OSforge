@@ -161,3 +161,166 @@ export const DesignerWorkspace: React.FC = () => {
             {issues.map((iss, idx) => (
               <li key={idx}>
                 <span className={iss.severity === 'error' ? 'text-red-600 font-semibold' : 'text-amber-700 font-semibold'}>
+                  [{iss.severity.toUpperCase()}]
+                </span>{' '}
+                {iss.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Template Loader Strip */}
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="text-xs font-medium text-[#856B5E] dark:text-[#B89D8B] mr-1">Load preset:</span>
+        {PROJECT_TEMPLATES.map((tpl) => (
+          <button
+            key={tpl.id}
+            type="button"
+            onClick={() => {
+              setName(tpl.name);
+              setDescription(tpl.description);
+              setConfig({ ...tpl.config, devices: tpl.config.devices.map((d) => ({ ...d })) });
+              setStatusMessage(`Loaded "${tpl.name}" preset into editor. Click Save & Apply to commit.`);
+            }}
+            className="px-3 py-1.5 text-xs font-medium rounded-lg bg-white dark:bg-[#221B18] border border-[#F2DFCE] dark:border-[#3D302A] hover:border-orange-400 text-[#1F1612] dark:text-[#FFF7ED] transition-colors whitespace-nowrap"
+          >
+            {tpl.name}
+          </button>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Identity & Architecture */}
+        <section className="bg-white dark:bg-[#221B18] border border-[#F2DFCE] dark:border-[#3D302A] rounded-xl p-5 space-y-4">
+          <h2 className="text-sm font-display font-semibold text-[#1F1612] dark:text-[#FFF7ED]">
+            Identity &amp; Kernel Architecture
+          </h2>
+
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-[#5C473C] dark:text-[#E7D2C3]">OS Project Name</label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="w-full h-9 px-3 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] dark:border-[#57453C] text-sm"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-[#5C473C] dark:text-[#E7D2C3]">Description</label>
+            <textarea
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              className="w-full p-2.5 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] dark:border-[#57453C] text-sm"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-[#5C473C] dark:text-[#E7D2C3]">Kernel Architecture</label>
+              <select
+                value={config.kernelArchitecture}
+                onChange={(e) => updateField('kernelArchitecture', e.target.value as KernelArchitecture)}
+                className="w-full h-9 px-2.5 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] dark:border-[#57453C] text-sm"
+              >
+                <option value="monolithic">Monolithic</option>
+                <option value="microkernel">Microkernel</option>
+                <option value="hybrid">Hybrid</option>
+                <option value="modular">Modular Monolithic</option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-[#5C473C] dark:text-[#E7D2C3]">CPU ISA Profile</label>
+              <select
+                value={config.cpuArchitecture}
+                onChange={(e) => updateField('cpuArchitecture', e.target.value as CpuArchitecture)}
+                className="w-full h-9 px-2.5 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] dark:border-[#57453C] text-sm"
+              >
+                <option value="x86">x86-inspired (CISC)</option>
+                <option value="arm">ARM-inspired (RISC)</option>
+                <option value="riscv">RISC-V-inspired (Open RISC)</option>
+                <option value="generic">Generic Educational ISA</option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-[#5C473C] dark:text-[#E7D2C3]">Word Size</label>
+              <select
+                value={config.wordSize}
+                onChange={(e) => updateField('wordSize', Number(e.target.value) as WordSize)}
+                className="w-full h-9 px-2.5 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] dark:border-[#57453C] text-sm font-mono"
+              >
+                <option value={16}>16-bit</option>
+                <option value={32}>32-bit</option>
+                <option value={64}>64-bit</option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-[#5C473C] dark:text-[#E7D2C3]">Endianness</label>
+              <select
+                value={config.endianness}
+                onChange={(e) => updateField('endianness', e.target.value as Endianness)}
+                className="w-full h-9 px-2.5 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] dark:border-[#57453C] text-sm"
+              >
+                <option value="little">Little-Endian</option>
+                <option value="big">Big-Endian</option>
+              </select>
+            </div>
+          </div>
+        </section>
+
+        {/* Virtual Hardware Resources */}
+        <section className="bg-white dark:bg-[#221B18] border border-[#F2DFCE] dark:border-[#3D302A] rounded-xl p-5 space-y-4">
+          <h2 className="text-sm font-display font-semibold text-[#1F1612] dark:text-[#FFF7ED]">
+            Virtual Hardware &amp; Memory Limits
+          </h2>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-[#5C473C] dark:text-[#E7D2C3]">
+                CPU Cores ({config.cpuCores})
+              </label>
+              <input
+                type="range"
+                min={1}
+                max={16}
+                value={config.cpuCores}
+                onChange={(e) => updateField('cpuCores', Number(e.target.value))}
+                className="w-full accent-orange-600"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-[#5C473C] dark:text-[#E7D2C3]">RAM Size (MB)</label>
+              <input
+                type="number"
+                min={4}
+                max={65536}
+                value={config.ramSizeMB}
+                onChange={(e) => updateField('ramSizeMB', Number(e.target.value))}
+                className="w-full h-9 px-3 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] dark:border-[#57453C] text-sm font-mono tabular-nums"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-[#5C473C] dark:text-[#E7D2C3]">Virtual Disk (MB)</label>
+              <input
+                type="number"
+                min={16}
+                max={65536}
+                value={config.diskCapacityMB}
+                onChange={(e) => updateField('diskCapacityMB', Number(e.target.value))}
+                className="w-full h-9 px-3 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] dark:border-[#57453C] text-sm font-mono tabular-nums"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-[#5C473C] dark:text-[#E7D2C3]">Page Size</label>
+              <select
+                value={config.pageSizeKB}
+                onChange={(e) => updateField('pageSizeKB', Number(e.target.value))}
+                className="w-full h-9 px-2.5 rounded-lg bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F0CFB0] dark:border-[#57453C] text-sm font-mono"
