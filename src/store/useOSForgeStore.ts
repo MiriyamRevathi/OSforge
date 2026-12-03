@@ -377,3 +377,383 @@ export const useOSForgeStore = create<OSForgeStore>((set, get) => ({
   },
 
   updateActiveProject: (updates) => {
+    const state = get();
+    const current = state.projects.find((p) => p.id === state.activeProjectId);
+    if (!current) return;
+    const updated: OSProject = {
+      ...current,
+      ...updates,
+      updatedAt: Date.now(),
+    };
+    const nextProjects = state.projects.map((p) => (p.id === updated.id ? updated : p));
+    const shouldReinitSim = Boolean(updates.config);
+    set({
+      projects: nextProjects,
+      simulation: shouldReinitSim ? createInitialSimulationState(updated) : state.simulation,
+      schedulerAlgorithm: updated.config.defaultScheduler,
+      schedulerQuantum: updated.config.timeQuantum,
+    });
+    if (state.preferences.autoSave) {
+      dbSaveProject(updated).catch(() => {});
+    }
+  },
+
+  duplicateProject: (projectId) => {
+    const src = get().projects.find((p) => p.id === projectId);
+    if (!src) return;
+    const now = Date.now();
+    const copy: OSProject = {
+      ...src,
+      id: `proj-${now}-${Math.floor(Math.random() * 10000)}`,
+      name: `${src.name} (Copy)`,
+      createdAt: now,
+      updatedAt: now,
+      config: {
+        ...src.config,
+        devices: src.config.devices.map((d) => ({ ...d })),
+      },
+      disabledKernelComponents: [...src.disabledKernelComponents],
+    };
+    set((s) => ({
+      projects: [copy, ...s.projects],
+      activeProjectId: copy.id,
+      simulation: createInitialSimulationState(copy),
+    }));
+    dbSaveProject(copy).catch(() => {});
+    get().pushNotification('Project Duplicated', `Created "${copy.name}".`, 'success');
+  },
+
+  deleteProject: (projectId) => {
+    const state = get();
+    if (state.projects.length <= 1) {
+      state.pushNotification('Cannot Delete', 'At least one OS project must remain in the workspace.', 'warning');
+      return;
+    }
+    const remaining = state.projects.filter((p) => p.id !== projectId);
+    const nextActive =
+      state.activeProjectId === projectId ? remaining[0] : remaining.find((p) => p.id === state.activeProjectId) ?? remaining[0];
+    set({
+      projects: remaining,
+      activeProjectId: nextActive.id,
+      simulation:
+        state.activeProjectId === projectId ? createInitialSimulationState(nextActive) : state.simulation,
+    });
+    dbDeleteProject(projectId).catch(() => {});
+    state.pushNotification('Project Removed', 'Deleted project from local IndexedDB storage.', 'info');
+  },
+
+  toggleKernelComponent: (componentId) => {
+    const state = get();
+    const active = state.projects.find((p) => p.id === state.activeProjectId);
+    if (!active) return;
+    const exists = active.disabledKernelComponents.includes(componentId);
+    const disabledKernelComponents = exists
+      ? active.disabledKernelComponents.filter((id) => id !== componentId)
+      : [...active.disabledKernelComponents, componentId];
+    const updated: OSProject = {
+      ...active,
+      disabledKernelComponents,
+      updatedAt: Date.now(),
+    };
+    set({
+      projects: state.projects.map((p) => (p.id === updated.id ? updated : p)),
+    });
+    dbSaveProject(updated).catch(() => {});
+  },
+
+  startSimulation: () =>
+    set((s) => ({ simulation: { ...s.simulation, running: true } })),
+
+  pauseSimulation: () =>
+    set((s) => ({ simulation: { ...s.simulation, running: false } })),
+
+  stepSimulation: () => {
+    const state = get();
+    const active = state.projects.find((p) => p.id === state.activeProjectId);
+    if (!active) return;
+    const nextSim = stepSimulationTick(state.simulation, active);
+    set({ simulation: nextSim });
+  },
+
+  resetSimulation: () => {
+    const state = get();
+    const active = state.projects.find((p) => p.id === state.activeProjectId);
+    if (!active) return;
+    set({ simulation: createInitialSimulationState(active) });
+    state.pushNotification('Simulation Reset', `Clock reset to tick 0 for "${active.name}".`, 'info');
+  },
+
+  captureSnapshot: (label) => {
+    const state = get();
+    const active = state.projects.find((p) => p.id === state.activeProjectId);
+    if (!active) return;
+    const lastMetrics = state.simulation.metricsHistory[state.simulation.metricsHistory.length - 1];
+    const snap: SimulationSnapshot = {
+      id: `snap-${Date.now()}`,
+      projectId: active.id,
+      label: label?.trim() || `${active.name} @ Tick ${state.simulation.tick}`,
+      tick: state.simulation.tick,
+      createdAt: Date.now(),
+      processCount: state.simulation.processes.length,
+      memoryUsedPercent: lastMetrics?.memoryUsedPercent ?? 0,
+      stateJson: JSON.stringify({ ...state.simulation, running: false }),
+    };
+    set((s) => ({ snapshots: [snap, ...s.snapshots].slice(0, 30) }));
+    dbSaveSnapshot(snap).catch(() => {});
+    state.pushNotification('Snapshot Saved', `Captured "${snap.label}" locally.`, 'success');
+  },
+
+  restoreSnapshot: (snapshotId) => {
+    const snap = get().snapshots.find((s) => s.id === snapshotId);
+    if (!snap) return;
+    try {
+      const parsed = JSON.parse(snap.stateJson) as SimulationState;
+      set({ simulation: { ...parsed, running: false } });
+      get().pushNotification('Snapshot Restored', `Restored state from "${snap.label}".`, 'success');
+    } catch {
+      get().pushNotification('Restore Failed', 'Snapshot payload could not be parsed.', 'error');
+    }
+  },
+
+  deleteSnapshot: (snapshotId) => {
+    set((s) => ({ snapshots: s.snapshots.filter((sn) => sn.id !== snapshotId) }));
+    dbDeleteSnapshot(snapshotId).catch(() => {});
+  },
+
+  spawnProcess: (params) => {
+    const state = get();
+    const active = state.projects.find((p) => p.id === state.activeProjectId);
+    if (!active) return;
+    if (state.simulation.processes.filter((p) => p.state !== 'Terminated').length >= active.config.maxProcesses) {
+      state.pushNotification('Process Limit Reached', `Max processes (${active.config.maxProcesses}) reached.`, 'warning');
+      return;
+    }
+    const pid = state.simulation.nextPid;
+    const proc = createVirtualProcess({
+      pid,
+      ppid: params.ppid ?? 1,
+      name: params.name,
+      owner: state.simulation.security.currentUser,
+      priority: params.priority,
+      arrivalTime: params.arrivalTime,
+      cpuBurst: params.cpuBurst,
+      ioBurst: params.ioBurst,
+      memoryKB: params.memoryKB,
+      initialState: params.arrivalTime <= state.simulation.tick ? 'Ready' : 'New',
+    });
+    const alloc = allocateProcessMemory(
+      state.simulation.memory,
+      pid,
+      proc.name,
+      proc.memoryKB,
+      state.simulation.tick
+    );
+    set((s) => ({
+      simulation: {
+        ...s.simulation,
+        nextPid: pid + 1,
+        processes: [...s.simulation.processes, proc],
+        memory: alloc.state,
+        processHistory: [
+          {
+            id: `ph-${s.simulation.tick}-${pid}-spawn`,
+            tick: s.simulation.tick,
+            pid,
+            processName: proc.name,
+            fromState: null,
+            toState: proc.state,
+            reason: 'Spawned from Process Management Lab',
+          },
+          ...s.simulation.processHistory,
+        ].slice(0, 120),
+      },
+      inspectorTarget: { kind: 'process', id: pid },
+    }));
+  },
+
+  changeProcessState: (pid, target, reason) => {
+    const state = get();
+    const proc = state.simulation.processes.find((p) => p.pid === pid);
+    if (!proc) return;
+    const tr = transitionProcessState(proc, target, state.simulation.tick, reason);
+    if (tr.error) {
+      state.pushNotification('Invalid State Transition', tr.error, 'warning');
+      return;
+    }
+    const nextMemory =
+      target === 'Terminated'
+        ? deallocateProcessMemory(state.simulation.memory, pid)
+        : state.simulation.memory;
+    set((s) => ({
+      simulation: {
+        ...s.simulation,
+        processes: s.simulation.processes.map((p) => (p.pid === pid ? tr.process : p)),
+        processHistory: tr.event
+          ? [tr.event, ...s.simulation.processHistory].slice(0, 120)
+          : s.simulation.processHistory,
+        memory: nextMemory,
+      },
+    }));
+  },
+
+  cloneProcess: (pid) => {
+    const state = get();
+    const parent = state.simulation.processes.find((p) => p.pid === pid && p.state !== 'Terminated');
+    if (!parent) return;
+    const newPid = state.simulation.nextPid;
+    const cloned = cloneVirtualProcess(parent, newPid, state.simulation.tick);
+    const alloc = allocateProcessMemory(
+      state.simulation.memory,
+      newPid,
+      cloned.process.name,
+      cloned.process.memoryKB,
+      state.simulation.tick
+    );
+    set((s) => ({
+      simulation: {
+        ...s.simulation,
+        nextPid: newPid + 1,
+        processes: [...s.simulation.processes, cloned.process],
+        processHistory: [cloned.event, ...s.simulation.processHistory].slice(0, 120),
+        memory: alloc.state,
+      },
+      inspectorTarget: { kind: 'process', id: newPid },
+    }));
+  },
+
+  setSchedulerWorkload: (workload) => set({ schedulerWorkload: workload }),
+  setSchedulerAlgorithm: (alg) => set({ schedulerAlgorithm: alg }),
+  setSchedulerQuantum: (q) => set({ schedulerQuantum: Math.max(1, Math.min(32, q)) }),
+
+  allocateMemForProcess: (pid, sizeKB) => {
+    const state = get();
+    const proc = state.simulation.processes.find((p) => p.pid === pid);
+    if (!proc) return;
+    const res = allocateProcessMemory(state.simulation.memory, pid, proc.name, sizeKB, state.simulation.tick);
+    if (res.error) {
+      state.pushNotification('Memory Allocation Failed', res.error, 'warning');
+      return;
+    }
+    set((s) => ({ simulation: { ...s.simulation, memory: res.state } }));
+  },
+
+  freeMemForProcess: (pid) =>
+    set((s) => ({
+      simulation: { ...s.simulation, memory: deallocateProcessMemory(s.simulation.memory, pid) },
+    })),
+
+  setMemoryReplacementPolicy: (alg) =>
+    set((s) => ({
+      simulation: {
+        ...s.simulation,
+        memory: { ...s.simulation.memory, replacementAlgorithm: alg },
+      },
+    })),
+
+  runAddressTranslation: (pid, virtualAddress, isWrite = false) => {
+    const state = get();
+    const translated = translateVirtualAddress(
+      state.simulation.memory,
+      pid,
+      virtualAddress,
+      state.simulation.tick,
+      isWrite
+    );
+    if (translated.error || !translated.result) {
+      state.pushNotification('Translation Error', translated.error ?? 'Failed to translate address.', 'warning');
+      return null;
+    }
+    set((s) => ({
+      simulation: {
+        ...s.simulation,
+        memory: translated.state,
+      },
+    }));
+    return translated.result;
+  },
+
+  vfsCreate: (path, type, content = '') => {
+    const state = get();
+    const res = vfsCreateNode(state.simulation.vfs, path, type, state.simulation.security.currentUser, content);
+    if (res.error) return res.error;
+    set((s) => ({
+      simulation: {
+        ...s.simulation,
+        vfs: res.state,
+        totalIoOperations: s.simulation.totalIoOperations + 1,
+      },
+    }));
+    return null;
+  },
+
+  vfsWrite: (path, content) => {
+    const state = get();
+    const res = vfsWriteFile(state.simulation.vfs, path, content, false);
+    if (res.error) return res.error;
+    set((s) => ({
+      simulation: {
+        ...s.simulation,
+        vfs: res.state,
+        totalIoOperations: s.simulation.totalIoOperations + 1,
+      },
+    }));
+    return null;
+  },
+
+  vfsDelete: (path) => {
+    const state = get();
+    const res = vfsDeleteNode(state.simulation.vfs, path);
+    if (res.error) return res.error;
+    set((s) => ({
+      simulation: {
+        ...s.simulation,
+        vfs: res.state,
+        totalIoOperations: s.simulation.totalIoOperations + 1,
+      },
+    }));
+    return null;
+  },
+
+  vfsMove: (src, dst) => {
+    const state = get();
+    const res = vfsMoveOrRename(state.simulation.vfs, src, dst);
+    if (res.error) return res.error;
+    set((s) => ({ simulation: { ...s.simulation, vfs: res.state } }));
+    return null;
+  },
+
+  vfsCopy: (src, dst) => {
+    const state = get();
+    const res = vfsCopyFile(state.simulation.vfs, src, dst);
+    if (res.error) return res.error;
+    set((s) => ({
+      simulation: {
+        ...s.simulation,
+        vfs: res.state,
+        totalIoOperations: s.simulation.totalIoOperations + 1,
+      },
+    }));
+    return null;
+  },
+
+  vfsChmod: (inode, perms, owner) =>
+    set((s) => ({
+      simulation: {
+        ...s.simulation,
+        vfs: vfsUpdatePermissions(s.simulation.vfs, inode, perms, owner),
+      },
+    })),
+
+  vfsOpen: (path, pid, mode) => {
+    const res = vfsOpenFile(get().simulation.vfs, path, pid, mode);
+    if (res.error) return res.error;
+    set((s) => ({ simulation: { ...s.simulation, vfs: res.state } }));
+    return null;
+  },
+
+  vfsClose: (fd) =>
+    set((s) => ({ simulation: { ...s.simulation, vfs: vfsCloseFd(s.simulation.vfs, fd) } })),
+
+  setVfsAllocationMethod: (method) =>
+    set((s) => ({
+      simulation: {
