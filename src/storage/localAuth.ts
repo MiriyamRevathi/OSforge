@@ -119,3 +119,125 @@ async function ensureDemoAccount(): Promise<StoredAccount[]> {
     createdAt: now,
     lastLoginAt: now,
   };
+  const updated = [demo, ...accounts];
+  writeAccounts(updated);
+  return updated;
+}
+
+export function getCurrentSession(): AuthUser | null {
+  try {
+    const raw = window.localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AuthUser>;
+    if (!parsed || typeof parsed.id !== 'string' || typeof parsed.email !== 'string') {
+      return null;
+    }
+    return {
+      id: parsed.id,
+      name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name : 'Engineer',
+      email: parsed.email,
+      role: (parsed.role as UserRole) || 'Systems Engineer',
+      createdAt: typeof parsed.createdAt === 'number' ? parsed.createdAt : Date.now(),
+      lastLoginAt: typeof parsed.lastLoginAt === 'number' ? parsed.lastLoginAt : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function loginUser(
+  emailInput: string,
+  password: string
+): Promise<{ ok: true; user: AuthUser } | { ok: false; error: string }> {
+  const email = emailInput.trim().toLowerCase();
+  if (!EMAIL_REGEX.test(email)) {
+    return { ok: false, error: 'Enter a valid email address.' };
+  }
+  if (!password || password.length < 6) {
+    return { ok: false, error: 'Password must be at least 6 characters.' };
+  }
+
+  const accounts = await ensureDemoAccount();
+  const found = accounts.find((a) => a.email.toLowerCase() === email);
+  if (!found) {
+    return {
+      ok: false,
+      error: 'No local account found for this email. Create an account or use the demo profile.',
+    };
+  }
+
+  const candidateHash = await hashPassword(password, found.salt);
+  if (candidateHash !== found.passwordHash) {
+    return { ok: false, error: 'Incorrect password. Please try again.' };
+  }
+
+  found.lastLoginAt = Date.now();
+  writeAccounts(accounts);
+  const publicUser = toPublicUser(found);
+  saveSession(publicUser);
+  return { ok: true, user: publicUser };
+}
+
+export async function registerUser(params: {
+  name: string;
+  email: string;
+  password: string;
+  role: UserRole;
+}): Promise<{ ok: true; user: AuthUser } | { ok: false; error: string }> {
+  const name = params.name.trim();
+  const email = params.email.trim().toLowerCase();
+
+  if (name.length < 2) {
+    return { ok: false, error: 'Please enter your name (at least 2 characters).' };
+  }
+  if (!EMAIL_REGEX.test(email)) {
+    return { ok: false, error: 'Please enter a valid email address.' };
+  }
+  if (params.password.length < 6) {
+    return { ok: false, error: 'Password must be at least 6 characters long.' };
+  }
+
+  const accounts = await ensureDemoAccount();
+  if (accounts.some((a) => a.email.toLowerCase() === email)) {
+    return { ok: false, error: 'An account with this email already exists. Sign in instead.' };
+  }
+
+  const salt = createSalt();
+  const passwordHash = await hashPassword(params.password, salt);
+  const now = Date.now();
+  const newAccount: StoredAccount = {
+    id: `usr-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    name,
+    email,
+    role: params.role,
+    salt,
+    passwordHash,
+    createdAt: now,
+    lastLoginAt: now,
+  };
+
+  writeAccounts([newAccount, ...accounts]);
+  const publicUser = toPublicUser(newAccount);
+  saveSession(publicUser);
+  return { ok: true, user: publicUser };
+}
+
+export async function loginAsDemo(): Promise<AuthUser> {
+  const accounts = await ensureDemoAccount();
+  const demo = accounts.find(
+    (a) => a.email.toLowerCase() === DEMO_CREDENTIALS.email.toLowerCase()
+  )!;
+  demo.lastLoginAt = Date.now();
+  writeAccounts(accounts);
+  const publicUser = toPublicUser(demo);
+  saveSession(publicUser);
+  return publicUser;
+}
+
+export function logoutUser(): void {
+  try {
+    window.localStorage.removeItem(SESSION_KEY);
+  } catch {
+    // Ignore storage error
+  }
+}
