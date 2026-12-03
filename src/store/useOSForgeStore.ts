@@ -757,3 +757,383 @@ export const useOSForgeStore = create<OSForgeStore>((set, get) => ({
   setVfsAllocationMethod: (method) =>
     set((s) => ({
       simulation: {
+        ...s.simulation,
+        vfs: vfsRebuildAllocation(s.simulation.vfs, method),
+      },
+    })),
+
+  setDiskConfig: (updates) =>
+    set((s) => ({
+      diskRequests: updates.requests ?? s.diskRequests,
+      diskHead: updates.head ?? s.diskHead,
+      diskAlgorithm: updates.algorithm ?? s.diskAlgorithm,
+      diskDirection: updates.direction ?? s.diskDirection,
+    })),
+
+  ipcPipeWrite: (pipeId, msg) => {
+    const res = pipeWrite(get().simulation.ipc, pipeId, msg);
+    if (res.error) return res.error;
+    set((s) => ({ simulation: { ...s.simulation, ipc: res.state } }));
+    return null;
+  },
+
+  ipcPipeRead: (pipeId) => {
+    const res = pipeRead(get().simulation.ipc, pipeId);
+    if (res.error) return res.error;
+    set((s) => ({ simulation: { ...s.simulation, ipc: res.state } }));
+    return `Read: "${res.value}"`;
+  },
+
+  ipcMqSend: (queueId, senderPid, type, payload) => {
+    const res = mqSend(get().simulation.ipc, queueId, senderPid, type, payload, get().simulation.tick);
+    if (res.error) return res.error;
+    set((s) => ({ simulation: { ...s.simulation, ipc: res.state } }));
+    return null;
+  },
+
+  ipcMqReceive: (queueId) => {
+    const res = mqReceive(get().simulation.ipc, queueId);
+    if (res.error) return res.error;
+    set((s) => ({ simulation: { ...s.simulation, ipc: res.state } }));
+    return res.message ?? 'Empty';
+  },
+
+  ipcShmWrite: (shmId, key, value) =>
+    set((s) => ({
+      simulation: { ...s.simulation, ipc: shmWrite(s.simulation.ipc, shmId, key, value) },
+    })),
+
+  ipcSemWait: (semId, pid) => {
+    const res = semaphoreWait(get().simulation.ipc, semId, pid);
+    set((s) => ({ simulation: { ...s.simulation, ipc: res.state } }));
+    return res.blocked;
+  },
+
+  ipcSemSignal: (semId) => {
+    const res = semaphoreSignal(get().simulation.ipc, semId);
+    set((s) => ({ simulation: { ...s.simulation, ipc: res.state } }));
+  },
+
+  ipcMutexLock: (mutexId, pid) => {
+    const res = mutexLock(get().simulation.ipc, mutexId, pid);
+    set((s) => ({ simulation: { ...s.simulation, ipc: res.state } }));
+    return res.acquired;
+  },
+
+  ipcMutexUnlock: (mutexId) => {
+    const res = mutexUnlock(get().simulation.ipc, mutexId);
+    set((s) => ({ simulation: { ...s.simulation, ipc: res.state } }));
+  },
+
+  ipcSendSignal: (fromPid, toPid, sig) => {
+    const state = get();
+    const target = state.simulation.processes.find((p) => p.pid === toPid);
+    let effect = `Delivered ${sig} to PID ${toPid}.`;
+    let nextProcesses = state.simulation.processes;
+    let nextMemory = state.simulation.memory;
+
+    if (target) {
+      if (sig === 'SIGTERM' || sig === 'SIGKILL') {
+        const tr = transitionProcessState(target, 'Terminated', state.simulation.tick, `Signal ${sig} from PID ${fromPid}`);
+        nextProcesses = state.simulation.processes.map((p) => (p.pid === toPid ? tr.process : p));
+        nextMemory = deallocateProcessMemory(state.simulation.memory, toPid);
+        effect = `PID ${toPid} (${target.name}) terminated on ${sig}.`;
+      } else if (sig === 'SIGSTOP' && target.state !== 'Terminated') {
+        const tr = transitionProcessState(target, 'Suspended', state.simulation.tick, `Signal SIGSTOP from PID ${fromPid}`);
+        if (!tr.error) {
+          nextProcesses = state.simulation.processes.map((p) => (p.pid === toPid ? tr.process : p));
+          effect = `PID ${toPid} (${target.name}) suspended.`;
+        }
+      } else if (sig === 'SIGCONT' && target.state === 'Suspended') {
+        const tr = transitionProcessState(target, 'Ready', state.simulation.tick, `Signal SIGCONT from PID ${fromPid}`);
+        if (!tr.error) {
+          nextProcesses = state.simulation.processes.map((p) => (p.pid === toPid ? tr.process : p));
+          effect = `PID ${toPid} (${target.name}) resumed to Ready.`;
+        }
+      } else {
+        effect = `User signal ${sig} handled by PID ${toPid} (${target.name}).`;
+      }
+    } else {
+      effect = `ESRCH: PID ${toPid} not found.`;
+    }
+
+    set((s) => ({
+      simulation: {
+        ...s.simulation,
+        processes: nextProcesses,
+        memory: nextMemory,
+        ipc: {
+          ...s.simulation.ipc,
+          signals: [
+            {
+              id: `sig-${Date.now()}`,
+              tick: s.simulation.tick,
+              fromPid,
+              toPid,
+              signal: sig,
+              handled: Boolean(target),
+              effect,
+            },
+            ...s.simulation.ipc.signals,
+          ].slice(0, 30),
+        },
+      },
+    }));
+  },
+
+  ipcTogglePcSync: (sync) =>
+    set((s) => ({
+      simulation: {
+        ...s.simulation,
+        ipc: {
+          ...s.simulation.ipc,
+          producerConsumer: {
+            ...s.simulation.ipc.producerConsumer,
+            synchronized: sync,
+            log: [
+              sync
+                ? 'Enabled Mutex + Semaphore synchronization for Producer-Consumer.'
+                : 'Disabled synchronization — concurrent accesses can now cause lost-update race conditions.',
+              ...s.simulation.ipc.producerConsumer.log,
+            ].slice(0, 12),
+          },
+        },
+      },
+    })),
+
+  ipcStepProducerConsumer: (action) =>
+    set((s) => ({
+      simulation: {
+        ...s.simulation,
+        ipc: stepProducerConsumer(s.simulation.ipc, action),
+      },
+    })),
+
+  ipcSetResourceEdges: (edges) =>
+    set((s) => ({
+      simulation: {
+        ...s.simulation,
+        ipc: {
+          ...s.simulation.ipc,
+          resourceEdges: edges,
+        },
+      },
+    })),
+
+  invokeSyscall: (name, args, callerPid = 3) => {
+    const state = get();
+    const active = state.projects.find((p) => p.id === state.activeProjectId);
+    const res = executeSyscall(
+      state.simulation,
+      name,
+      args,
+      callerPid,
+      active?.disabledKernelComponents ?? []
+    );
+    set({ simulation: res.state });
+    return res.record;
+  },
+
+  triggerDevice: (deviceId, payload, mode) => {
+    const state = get();
+    const res = triggerDeviceIo(
+      state.simulation.devices,
+      state.simulation.interrupts,
+      deviceId,
+      payload,
+      state.simulation.tick,
+      mode
+    );
+    set((s) => ({
+      simulation: {
+        ...s.simulation,
+        devices: res.devices,
+        interrupts: res.interrupts,
+        totalIoOperations: s.simulation.totalIoOperations + 1,
+      },
+    }));
+    return res.message;
+  },
+
+  changeDeviceMode: (deviceId, mode) =>
+    set((s) => ({
+      simulation: {
+        ...s.simulation,
+        devices: setDeviceMode(s.simulation.devices, deviceId, mode),
+      },
+    })),
+
+  flushDeviceBuffer: (deviceId) =>
+    set((s) => ({
+      simulation: {
+        ...s.simulation,
+        devices: clearDeviceBuffer(s.simulation.devices, deviceId),
+      },
+    })),
+
+  switchSecurityUser: (username) =>
+    set((s) => ({
+      simulation: {
+        ...s.simulation,
+        security: { ...s.simulation.security, currentUser: username },
+      },
+    })),
+
+  switchSecurityRing: (ring) =>
+    set((s) => ({
+      simulation: {
+        ...s.simulation,
+        security: { ...s.simulation.security, currentRing: ring },
+      },
+    })),
+
+  testPrivilegedOp: (op) => {
+    const state = get();
+    const res = checkPrivilegedOperation(state.simulation.security, op, state.simulation.tick);
+    set((s) => ({
+      simulation: {
+        ...s.simulation,
+        security: res.state,
+      },
+    }));
+    return { allowed: res.allowed, reason: res.reason };
+  },
+
+  runTerminalLine: (cmd) => {
+    const state = get();
+    const active = state.projects.find((p) => p.id === state.activeProjectId) ?? state.projects[0];
+    const res = executeTerminalCommand(cmd, state.simulation, active);
+    set({ simulation: res.state });
+    return { output: res.output, isError: res.isError, clear: res.clear };
+  },
+
+  saveExperiment: (name, lab, notes, payload) => {
+    const exp: SavedExperiment = {
+      id: `exp-${Date.now()}`,
+      projectId: get().activeProjectId,
+      name: name.trim() || `${lab} experiment`,
+      lab,
+      createdAt: Date.now(),
+      notes,
+      payload,
+    };
+    set((s) => ({ experiments: [exp, ...s.experiments] }));
+    dbSaveExperiment(exp).catch(() => {});
+    get().pushNotification('Experiment Saved', `Saved "${exp.name}" to IndexedDB.`, 'success');
+  },
+
+  deleteExperiment: (id) => {
+    set((s) => ({ experiments: s.experiments.filter((e) => e.id !== id) }));
+    dbDeleteExperiment(id).catch(() => {});
+  },
+
+  completeChallenge: (challengeId) => {
+    const curr = get().learningProgress;
+    if (curr.completedChallenges.includes(challengeId)) return;
+    const next: LearningProgress = {
+      ...curr,
+      completedChallenges: [...curr.completedChallenges, challengeId],
+      updatedAt: Date.now(),
+    };
+    set({ learningProgress: next });
+    dbSaveLearningProgress(next).catch(() => {});
+    get().pushNotification('Challenge Completed', `Verified and recorded completion in Learning Lab.`, 'success');
+  },
+
+  completeLesson: (lessonId) => {
+    const curr = get().learningProgress;
+    if (curr.completedLessons.includes(lessonId)) return;
+    const next: LearningProgress = {
+      ...curr,
+      completedLessons: [...curr.completedLessons, lessonId],
+      updatedAt: Date.now(),
+    };
+    set({ learningProgress: next });
+    dbSaveLearningProgress(next).catch(() => {});
+  },
+
+  recordQuizAnswer: (quizId, optionIndex) => {
+    const curr = get().learningProgress;
+    const next: LearningProgress = {
+      ...curr,
+      quizAnswers: { ...curr.quizAnswers, [quizId]: optionIndex },
+      updatedAt: Date.now(),
+    };
+    set({ learningProgress: next });
+    dbSaveLearningProgress(next).catch(() => {});
+  },
+
+  updatePreferences: (updates) => {
+    const next = { ...get().preferences, ...updates };
+    set({ preferences: next });
+    dbSavePreferences(next).catch(() => {});
+  },
+
+  exportAllJson: () => {
+    const s = get();
+    return serializeExportBundle({
+      projects: s.projects,
+      experiments: s.experiments,
+      snapshots: s.snapshots,
+      learningProgress: s.learningProgress,
+      preferences: s.preferences,
+    });
+  },
+
+  exportProjectJson: (projectId) => {
+    const proj = get().projects.find((p) => p.id === projectId);
+    return JSON.stringify(proj ?? {}, null, 2);
+  },
+
+  importJsonPayload: (raw) => {
+    const parsed = parseImportJson(raw);
+    if (!parsed.valid) {
+      return { ok: false, message: parsed.error ?? 'Failed to import JSON.' };
+    }
+    const existingIds = new Set(get().projects.map((p) => p.id));
+    const importedProjects = parsed.projects.map((p) =>
+      existingIds.has(p.id) ? { ...p, id: `${p.id}-${Date.now()}` } : p
+    );
+    const nextProjects = [...importedProjects, ...get().projects];
+    const nextActive = importedProjects[0];
+
+    set((s) => ({
+      projects: nextProjects,
+      activeProjectId: nextActive.id,
+      simulation: createInitialSimulationState(nextActive),
+      experiments: parsed.experiments ? [...parsed.experiments, ...s.experiments] : s.experiments,
+      learningProgress: parsed.learningProgress ?? s.learningProgress,
+    }));
+
+    for (const p of importedProjects) {
+      dbSaveProject(p).catch(() => {});
+    }
+    if (parsed.learningProgress) {
+      dbSaveLearningProgress(parsed.learningProgress).catch(() => {});
+    }
+
+    get().pushNotification('Import Successful', `Imported ${importedProjects.length} OS project(s).`, 'success');
+    return { ok: true, message: `Successfully imported ${importedProjects.length} project(s).` };
+  },
+
+  resetAllLocalData: async () => {
+    await dbClearAllData();
+    const seeds = getSeedProjects();
+    for (const p of seeds) {
+      await dbSaveProject(p);
+    }
+    set({
+      projects: seeds,
+      activeProjectId: seeds[0].id,
+      simulation: createInitialSimulationState(seeds[0]),
+      experiments: [],
+      snapshots: [],
+      learningProgress: DEFAULT_LEARNING_PROGRESS,
+      preferences: DEFAULT_PREFERENCES,
+      schedulerWorkload: DEFAULT_SCHEDULER_WORKLOAD,
+      schedulerAlgorithm: seeds[0].config.defaultScheduler,
+      schedulerQuantum: seeds[0].config.timeQuantum,
+    });
+    get().pushNotification('Workspace Reset', 'Cleared IndexedDB and restored default OSForge projects.', 'info');
+  },
+}));
