@@ -191,3 +191,196 @@ export function runCpuScheduler(
           .sort((a, b) => a.burstTime - b.burstTime || a.arrivalTime - b.arrivalTime || a.pid - b.pid);
         current = ready[0] ?? null;
       }
+    } else if (algorithm === 'srtf') {
+      const ready = procs
+        .filter((p) => p.arrivalTime <= time && p.remaining > 0)
+        .sort((a, b) => a.remaining - b.remaining || a.arrivalTime - b.arrivalTime || a.pid - b.pid);
+      current = ready[0] ?? null;
+    } else if (algorithm === 'priority_np') {
+      if (!current) {
+        const ready = procs
+          .filter((p) => p.arrivalTime <= time && p.remaining > 0)
+          .sort((a, b) => a.priority - b.priority || a.arrivalTime - b.arrivalTime || a.pid - b.pid);
+        current = ready[0] ?? null;
+      }
+    } else if (algorithm === 'priority_p') {
+      const ready = procs
+        .filter((p) => p.arrivalTime <= time && p.remaining > 0)
+        .sort((a, b) => a.priority - b.priority || a.arrivalTime - b.arrivalTime || a.pid - b.pid);
+      current = ready[0] ?? null;
+    } else if (algorithm === 'rr') {
+      if (!current && rrQueue.length > 0) {
+        current = rrQueue.shift() ?? null;
+        if (current) current.quantumUsed = 0;
+      }
+    } else if (algorithm === 'mlq') {
+      // Higher priority queue preempts lower priority queue; Q0=RR(quantum), Q1=RR(2*quantum), Q2=FCFS
+      const highestNonEmpty = mlQueues.findIndex((q) => q.length > 0);
+      if (current && highestNonEmpty !== -1 && highestNonEmpty < current.queueLevel) {
+        // Preempt current and place back at front of its queue
+        mlQueues[current.queueLevel].unshift(current);
+        current.quantumUsed = 0;
+        current = null;
+      }
+      if (!current && highestNonEmpty !== -1) {
+        current = mlQueues[highestNonEmpty].shift() ?? null;
+        if (current) current.quantumUsed = 0;
+      }
+    } else if (algorithm === 'mlfq') {
+      const highestNonEmpty = mlQueues.findIndex((q) => q.length > 0);
+      if (current && highestNonEmpty !== -1 && highestNonEmpty < current.queueLevel) {
+        mlQueues[current.queueLevel].unshift(current);
+        current.quantumUsed = 0;
+        current = null;
+      }
+      if (!current && highestNonEmpty !== -1) {
+        current = mlQueues[highestNonEmpty].shift() ?? null;
+        if (current) current.quantumUsed = 0;
+      }
+    }
+
+    const activePid = current ? current.pid : null;
+    if (prevRunningPid !== null && activePid !== prevRunningPid && activePid !== null) {
+      contextSwitches++;
+    }
+    prevRunningPid = activePid;
+
+    const readyIds = procs
+      .filter((p) => p.arrivalTime <= time && p.remaining > 0 && p.pid !== activePid)
+      .map((p) => p.pid);
+    const completedIds = procs.filter((p) => p.remaining === 0).map((p) => p.pid);
+
+    snapshots.push({
+      tick: time,
+      runningPid: activePid,
+      readyQueue: readyIds,
+      waitingQueue: [],
+      completedPids: completedIds,
+    });
+
+    if (!current) {
+      rawSegments.push({
+        pid: null,
+        name: 'IDLE',
+        start: time,
+        end: time + 1,
+        color: '#E7E5E4',
+      });
+      idleTime++;
+      time++;
+      continue;
+    }
+
+    if (current.startTime === null) {
+      current.startTime = time;
+    }
+
+    rawSegments.push({
+      pid: current.pid,
+      name: current.name,
+      start: time,
+      end: time + 1,
+      queueLevel: algorithm === 'mlq' || algorithm === 'mlfq' ? current.queueLevel : undefined,
+      color: current.color,
+    });
+
+    current.remaining -= 1;
+    current.quantumUsed += 1;
+    time += 1;
+
+    // Enqueue processes arriving right at the new tick before re-queuing quantum-expired process
+    enqueueArrivals(time);
+
+    if (current.remaining === 0) {
+      current.completionTime = time;
+      completed += 1;
+      current = null;
+    } else if (algorithm === 'rr' && current.quantumUsed >= quantum) {
+      current.quantumUsed = 0;
+      rrQueue.push(current);
+      current = null;
+    } else if (algorithm === 'mlq') {
+      const levelQuantum = current.queueLevel === 0 ? quantum : current.queueLevel === 1 ? quantum * 2 : Number.MAX_SAFE_INTEGER;
+      if (current.quantumUsed >= levelQuantum) {
+        current.quantumUsed = 0;
+        mlQueues[current.queueLevel].push(current);
+        current = null;
+      }
+    } else if (algorithm === 'mlfq') {
+      const levelQuantum = mlfqQuantums[current.queueLevel];
+      if (current.quantumUsed >= levelQuantum) {
+        current.quantumUsed = 0;
+        current.queueLevel = Math.min(2, current.queueLevel + 1);
+        mlQueues[current.queueLevel].push(current);
+        current = null;
+      }
+    }
+  }
+
+  const processStats: ProcessScheduleStat[] = procs
+    .map((p) => {
+      const completionTime = p.completionTime ?? time;
+      const startTime = p.startTime ?? p.arrivalTime;
+      const turnaroundTime = completionTime - p.arrivalTime;
+      const waitingTime = turnaroundTime - p.burstTime;
+      const responseTime = startTime - p.arrivalTime;
+      return {
+        pid: p.pid,
+        name: p.name,
+        arrivalTime: p.arrivalTime,
+        burstTime: p.burstTime,
+        priority: p.priority,
+        startTime,
+        completionTime,
+        turnaroundTime,
+        waitingTime,
+        responseTime,
+      };
+    })
+    .sort((a, b) => a.pid - b.pid);
+
+  const count = processStats.length;
+  const totalTime = time;
+  const busyTime = Math.max(0, totalTime - idleTime);
+  const avgWaitingTime = processStats.reduce((s, p) => s + p.waitingTime, 0) / count;
+  const avgTurnaroundTime = processStats.reduce((s, p) => s + p.turnaroundTime, 0) / count;
+  const avgResponseTime = processStats.reduce((s, p) => s + p.responseTime, 0) / count;
+
+  const metrics: SchedulerMetrics = {
+    cpuUtilization: totalTime > 0 ? Number(((busyTime / totalTime) * 100).toFixed(2)) : 0,
+    throughput: totalTime > 0 ? Number((count / totalTime).toFixed(4)) : 0,
+    avgWaitingTime: Number(avgWaitingTime.toFixed(2)),
+    avgTurnaroundTime: Number(avgTurnaroundTime.toFixed(2)),
+    avgResponseTime: Number(avgResponseTime.toFixed(2)),
+    totalTime,
+    idleTime,
+    contextSwitches,
+  };
+
+  return {
+    algorithm,
+    timeQuantum: quantum,
+    segments: mergeSegments(rawSegments),
+    processStats,
+    metrics,
+    snapshots,
+  };
+}
+
+export const ALL_SCHEDULING_ALGORITHMS: SchedulingAlgorithm[] = [
+  'fcfs',
+  'sjf',
+  'srtf',
+  'rr',
+  'priority_np',
+  'priority_p',
+  'mlq',
+  'mlfq',
+];
+
+export function compareAllSchedulers(
+  inputs: SchedulerProcessInput[],
+  timeQuantum = 2
+): SchedulerSimulationResult[] {
+  return ALL_SCHEDULING_ALGORITHMS.map((alg) => runCpuScheduler(inputs, alg, timeQuantum));
+}
