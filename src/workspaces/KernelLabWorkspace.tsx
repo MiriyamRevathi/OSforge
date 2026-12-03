@@ -186,3 +186,191 @@ export const KernelLabWorkspace: React.FC = () => {
                   <rect
                     x={pos.x - 76}
                     y={pos.y - 24}
+                    width="152"
+                    height="48"
+                    rx="8"
+                    fill={
+                      isDisabled
+                        ? '#F5F5F4'
+                        : isSelected
+                          ? '#EA580C'
+                          : placement === 'user'
+                            ? '#FFFFFF'
+                            : '#FFF2E2'
+                    }
+                    stroke={isDisabled ? '#A8A29E' : isSelected ? '#9A3412' : '#E11D48'}
+                    strokeWidth={isSelected ? 2.2 : 1.2}
+                    strokeDasharray={isDisabled ? '4 2' : undefined}
+                  />
+                  <text
+                    x={pos.x}
+                    y={pos.y - 3}
+                    textAnchor="middle"
+                    fontSize="12"
+                    fontWeight="600"
+                    fill={isDisabled ? '#78716C' : isSelected ? '#FFFFFF' : '#1F1612'}
+                  >
+                    {comp.shortName}
+                  </text>
+                  <text
+                    x={pos.x}
+                    y={pos.y + 13}
+                    textAnchor="middle"
+                    fontSize="10"
+                    fill={isDisabled ? '#A8A29E' : isSelected ? '#F0CFB0' : '#856B5E'}
+                  >
+                    {isDisabled ? 'Disabled' : placement === 'user' ? 'User Server (R3)' : placement === 'boundary' ? 'Trap Gate' : 'Kernel (R0)'}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+
+        {/* Selected Subsystem Inspector */}
+        <div className="lg:col-span-5 bg-white dark:bg-[#221B18] border border-[#F2DFCE] dark:border-[#3D302A] rounded-xl p-5 space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <div className="text-xs font-medium text-rose-600 dark:text-orange-300">
+                {getComponentPlacement(selected, previewArch) === 'user'
+                  ? 'User Space Server (Ring 3)'
+                  : selected.ring === 'boundary'
+                    ? 'Privilege Boundary Interface'
+                    : 'Kernel Mode Subsystem (Ring 0)'}
+              </div>
+              <h3 className="text-lg font-display font-semibold text-[#1F1612] dark:text-[#FFF7ED]">
+                {selected.name}
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => toggleKernelComponent(selected.id)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+                disabledSet.has(selected.id)
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                  : 'bg-[#FFF8F0] dark:bg-[#2E241F] text-[#1F1612] dark:text-[#FFF7ED] border-[#F0CFB0] hover:bg-red-50 hover:text-red-700 hover:border-red-300'
+              }`}
+            >
+              <Power className="w-3.5 h-3.5" />
+              {disabledSet.has(selected.id) ? 'Enable' : 'Disable'}
+            </button>
+          </div>
+
+          <p className="text-xs text-[#5C473C] dark:text-[#E7D2C3] leading-relaxed">
+            {selected.description}
+          </p>
+
+          <div className="space-y-1.5">
+            <h4 className="text-xs font-semibold text-[#1F1612] dark:text-[#FFF7ED]">Responsibilities</h4>
+            <ul className="space-y-1 text-xs text-[#5C473C] dark:text-[#E7D2C3] list-disc pl-4">
+              {selected.responsibilities.map((r, i) => (
+                <li key={i}>{r}</li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="space-y-1.5">
+            <h4 className="text-xs font-semibold text-[#1F1612] dark:text-[#FFF7ED]">Exposed Interfaces</h4>
+            <div className="font-mono text-xs text-orange-700 dark:text-orange-300 bg-[#FFF8F0] dark:bg-[#2E241F] border border-[#F7E6D4] dark:border-[#3D302A] rounded-lg p-2.5">
+              {selected.interfaces.join('  ·  ')}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <h4 className="text-xs font-semibold text-[#1F1612] dark:text-[#FFF7ED]">Dependencies</h4>
+            {selected.dependencies.length === 0 ? (
+              <div className="text-xs text-[#856B5E]">Root hardware interface — no upstream dependencies.</div>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {selected.dependencies.map((depId) => {
+                  const dep = KERNEL_COMPONENTS.find((c) => c.id === depId)!;
+                  const missing = disabledSet.has(depId);
+                  return (
+                    <button
+                      key={depId}
+                      type="button"
+                      onClick={() => setSelectedId(depId)}
+                      className={`px-2.5 py-1 text-xs rounded-md border transition-colors ${
+                        missing
+                          ? 'bg-red-50 text-red-700 border-red-300'
+                          : 'bg-[#FFF8F0] dark:bg-[#2E241F] text-[#1F1612] dark:text-[#FFF7ED] border-[#F0CFB0]'
+                      }`}
+                    >
+                      {dep.shortName} {missing ? '(Disabled!)' : ''}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Live Impact Analysis */}
+          <div className="pt-3 border-t border-[#F2DFCE] dark:border-[#3D302A] space-y-2">
+            <h4 className="text-xs font-semibold text-[#1F1612] dark:text-[#FFF7ED]">
+              Live Configuration Impact
+            </h4>
+            {impact.degradedCapabilities.length === 0 ? (
+              <div className="flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>All kernel subsystems and dependencies are nominal.</span>
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                {impact.degradedCapabilities.map((msg, idx) => (
+                  <div key={idx} className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{msg}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Monolithic vs Microkernel vs Hybrid Comparison Matrix */}
+      <section className="bg-white dark:bg-[#221B18] border border-[#F2DFCE] dark:border-[#3D302A] rounded-xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#F2DFCE] dark:border-[#3D302A]">
+          <h2 className="text-sm font-display font-semibold text-[#1F1612] dark:text-[#FFF7ED]">
+            Kernel Architecture Comparison Matrix
+          </h2>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-[#FFF8F0] dark:bg-[#2E241F] text-[#5C473C] dark:text-[#E7D2C3] border-b border-[#F2DFCE] dark:border-[#3D302A]">
+              <tr>
+                <th className="py-2.5 px-4 font-semibold">Architecture</th>
+                <th className="py-2.5 px-4 font-semibold">Ring 0 Services</th>
+                <th className="py-2.5 px-4 font-semibold">Ring 3 Services</th>
+                <th className="py-2.5 px-4 font-semibold">Syscall Latency</th>
+                <th className="py-2.5 px-4 font-semibold">Fault Isolation</th>
+                <th className="py-2.5 px-4 font-semibold">Reference Systems</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#FFEDD5] dark:divide-[#3D302A]">
+              {ARCHITECTURE_COMPARISON.map((row) => (
+                <tr
+                  key={row.architecture}
+                  className={
+                    row.architecture === previewArch
+                      ? 'bg-[#FFF2E2] dark:bg-rose-950/40'
+                      : 'hover:bg-[#FFF8F0] dark:hover:bg-[#2A211D]'
+                  }
+                >
+                  <td className="py-3 px-4 font-semibold text-[#1F1612] dark:text-[#FFF7ED] whitespace-nowrap">
+                    {row.label}
+                  </td>
+                  <td className="py-3 px-4 text-[#5C473C] dark:text-[#E7D2C3]">{row.kernelSpaceServices}</td>
+                  <td className="py-3 px-4 text-[#5C473C] dark:text-[#E7D2C3]">{row.userSpaceServices}</td>
+                  <td className="py-3 px-4 text-[#5C473C] dark:text-[#E7D2C3]">{row.syscallLatencyRelative}</td>
+                  <td className="py-3 px-4 text-[#5C473C] dark:text-[#E7D2C3]">{row.faultIsolation}</td>
+                  <td className="py-3 px-4 font-mono text-[11px] text-[#856B5E] dark:text-[#B89D8B]">{row.examples}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+};
