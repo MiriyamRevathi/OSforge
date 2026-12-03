@@ -88,3 +88,93 @@ export function checkVfsPermission(
         ? `Allowed by group "${node.group}" permission bit (${operation}) on ${node.name}.`
         : `EACCES: Group "${node.group}" lacks ${operation} permission on ${node.name}.`,
     };
+  }
+
+  const ok = node.permissions.other[operation];
+  return {
+    allowed: ok,
+    reason: ok
+      ? `Allowed by other permission bit (${operation}) on ${node.name}.`
+      : `EACCES: User "${user.username}" lacks other ${operation} permission on ${node.name}.`,
+  };
+}
+
+export function checkPrivilegedOperation(
+  security: SecurityState,
+  operation: 'MODIFY_PAGE_TABLE' | 'DIRECT_DISK_IO' | 'LOAD_KERNEL_DRIVER' | 'SEND_SIGNAL_ANY' | 'USER_READ_FILE',
+  tick: number
+): { state: SecurityState; allowed: boolean; reason: string } {
+  const user = getUserRecord(security, security.currentUser);
+  const requiresRing0 =
+    operation === 'MODIFY_PAGE_TABLE' ||
+    operation === 'DIRECT_DISK_IO' ||
+    operation === 'LOAD_KERNEL_DRIVER';
+
+  let allowed = false;
+  let reason = '';
+
+  if (operation === 'USER_READ_FILE') {
+    allowed = true;
+    reason = 'Standard user-mode syscall routed safely through System Call Interface.';
+  } else if (requiresRing0) {
+    if (security.currentRing === 0) {
+      allowed = true;
+      reason = `Permitted: CPU is executing in Kernel Mode (Ring 0) for ${operation}.`;
+    } else {
+      allowed = false;
+      reason = `GPF / EPERM: ${operation} requires Kernel Mode (Ring 0). Blocked in User Mode (Ring 3).`;
+    }
+  } else if (operation === 'SEND_SIGNAL_ANY') {
+    if (user?.privilegeLevel === 'root' || security.currentRing === 0) {
+      allowed = true;
+      reason = 'Permitted: root privilege verified for cross-user signal delivery.';
+    } else {
+      allowed = false;
+      reason = `EPERM: User "${security.currentUser}" cannot signal processes owned by another UID.`;
+    }
+  }
+
+  const entry: SecurityAuditEntry = {
+    id: `sec-${tick}-${security.auditLog.length + 1}`,
+    tick,
+    user: security.currentUser,
+    ring: security.currentRing,
+    action: operation,
+    target: requiresRing0 ? 'kernel_hardware_boundary' : 'process_signal_gate',
+    allowed,
+    reason,
+  };
+
+  return {
+    state: {
+      ...security,
+      auditLog: [entry, ...security.auditLog].slice(0, 50),
+    },
+    allowed,
+    reason,
+  };
+}
+
+export function appendSecurityAudit(
+  security: SecurityState,
+  tick: number,
+  action: string,
+  target: string,
+  allowed: boolean,
+  reason: string
+): SecurityState {
+  const entry: SecurityAuditEntry = {
+    id: `sec-${tick}-${security.auditLog.length + 1}`,
+    tick,
+    user: security.currentUser,
+    ring: security.currentRing,
+    action,
+    target,
+    allowed,
+    reason,
+  };
+  return {
+    ...security,
+    auditLog: [entry, ...security.auditLog].slice(0, 50),
+  };
+}
