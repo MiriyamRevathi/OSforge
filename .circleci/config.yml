@@ -1,0 +1,25 @@
+version: 2.1
+
+jobs:
+  build-and-test:
+    docker:
+      - image: cimg/node:20.11
+    steps:
+      - checkout
+      - run:
+          name: Install dependencies
+          command: npm ci
+      - run:
+          name: Typecheck
+          command: npm run lint
+      - run:
+          name: Run unit tests
+          command: npm test
+      - run:
+          name: Build production bundle
+          command: npm run build
+
+workflows:
+  ci:
+    jobs:
+      - build-and-test
